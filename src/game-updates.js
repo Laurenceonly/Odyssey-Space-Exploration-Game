@@ -1,8 +1,17 @@
 export const gameUpdates = [
   {
+    "date": "2026-12-12",
+    "title": "Earth landing site",
+    "summary": "Earth is now one walkable landing area with a live terrain map.",
+    "notes": [
+      "Removed Earth's portals, destination trails, and region list.",
+      "Open the map with M to see explored ground, locate your ship, and set waypoints. Use Mark a point to enter coordinates."
+    ]
+  },
+  {
     "date": "2026-10-29",
     "title": "Portals of Earth",
-    "summary": "Discover twelve destination-inspired portals across Fernlilt. The regions beyond them are coming soon.",
+    "summary": "This update introduced twelve closed portals across Fernlilt, along with hoverboard and audio improvements.",
     "notes": [
       "Added: Discover massive, animated portals around Fernlilt, each shaped and colored for a planned Earth region, with a themed sign. The portals are closed for now.",
       "Added: Cirelune Marsh and Dorynth Volcanic Fields appear on Earth’s map with their own closed entrances.",

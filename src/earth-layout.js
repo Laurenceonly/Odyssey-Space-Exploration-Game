@@ -1,4 +1,3 @@
-import {earthRegionExits} from './earth-regions.js';
 // Shared layout coordinates keep scenery, paths and movement checks aligned.
 const LOOP_POINTS = [
   [6,7],[7,-5],[-9,-15],[-16,-37],[-6,-48],[14,-59],
@@ -31,7 +30,7 @@ export const EARTH_STREAM_TRAIL=windingPath([
   [37,15],[75,36],[111,69],[151,87],[174,48],[160,5],[138,-39],
   [126,-96],[143,-147],[148,-192],[151,-227],
 ]);
-export const EARTH_PATHS=[EARTH_LOOP,EARTH_RIDGE_ROUTE,EARTH_MEADOW_TRAIL,EARTH_STREAM_TRAIL,...earthRegionExits('fernlilt').map(exit=>exit.path)];
+export const EARTH_PATHS=[EARTH_LOOP,EARTH_RIDGE_ROUTE,EARTH_MEADOW_TRAIL,EARTH_STREAM_TRAIL];
 export const EARTH_RIDGE = {x:-67,z:-9,height:4.5};
 export const EARTH_SUMMIT = {x:210,z:-1450,height:300};
 export function polylineDistance(points,x,z){
@@ -84,7 +83,7 @@ export function earthGrassHeightScale(x,z,trailDistance=earthPathDistance(x,z)){
   const shoulder=1-t*t*(3-2*t);
   return (.94+.85*passage*shoulder)*(1-opening*.76);
 }
-// Small edge groves leave Fernlilt's long meadow views open.
+// Small edge groves leave the long meadow views open.
 // The creek lies east of the arrival loop; its broad banks remain walkable.
 export const EARTH_STREAM = {start:-270,end:270};
 const smooth=(a,b,v)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
@@ -142,10 +141,6 @@ export function earthRidgeHeight(x,z){
   const landingFade=Math.min(1,Math.max(0,(Math.hypot(x,z)-15)/24));
   return rise*landingFade*landingFade*(3-2*landingFade);
 }
-// This landing patch belongs to Fernlilt. Its pond, grove and rise are
-// local scenery, not substitutes for the other large Earth destinations.
-export function earthRegionAt(){return 'Fernlilt Grasslands';}
-
 // Relocate only obstructed old saves when vegetation changes between versions.
 export function clearEarthResumePosition(x,z,isClear){
   if(isClear(x,z))return {x,z};

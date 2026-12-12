@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {EARTH_LOOP,EARTH_RIDGE_ROUTE,EARTH_MEADOW_TRAIL,EARTH_STREAM_TRAIL,earthRegionAt,earthWoodland,earthMeadowCover,clearEarthResumePosition,earthStreamAt} from '../src/earth-layout.js';
+import {EARTH_PATHS,EARTH_LOOP,EARTH_RIDGE_ROUTE,EARTH_MEADOW_TRAIL,EARTH_STREAM_TRAIL,earthWoodland,earthMeadowCover,clearEarthResumePosition,earthStreamAt} from '../src/earth-layout.js';
 import {SITE_RADIUS,terrainHeight,waterLevelAt,stepAstronaut,walkableAt} from '../src/earth-physics.js';
 
 const obstacles=[{x:0,z:4,radius:3.5},{x:-3.1,z:5,radius:1.2},{x:3.1,z:5,radius:1.2}];
@@ -31,11 +31,8 @@ test('the whole trail corridor stays dry and the landing pad remains level',()=>
   }
   for(const [x,z] of [[0,4],[6,7],[-3.1,5],[3.1,5]])assert.equal(terrainHeight(x,z),0);
 });
-test('local scenery stays within Fernlilt instead of unlocking other large regions',()=>{
-  assert.equal(earthRegionAt(6,7),'Fernlilt Grasslands');
-  assert.equal(earthRegionAt(-16,-37),'Fernlilt Grasslands');
-  assert.equal(earthRegionAt(34,-30),'Fernlilt Grasslands');
-  assert.equal(earthRegionAt(-67,-9),'Fernlilt Grasslands');
+test('only local trails remain in the walkable landing area',()=>{
+  assert.deepEqual(EARTH_PATHS,[EARTH_LOOP,EARTH_RIDGE_ROUTE,EARTH_MEADOW_TRAIL,EARTH_STREAM_TRAIL]);
   assert.ok(earthWoodland(-16,-37)<.05,'the main view stays open meadow');
   assert.ok(earthWoodland(-87,-46)>.5,'groves gather at the edge');
   assert.ok(earthMeadowCover(-27,-34)>.9,'large meadow patches dominate their centers');

@@ -3,7 +3,6 @@ import {earthPathDistance,earthTrailWidth,earthGrassHeightScale,earthGrassDensit
 import * as THREE from 'three';
 import {LAKE,SITE_RADIUS,waterLevelAt} from './earth-physics.js';
 import {surveyRouteDistance} from './visit-sites.js';
-import {earthRegionExits} from './earth-regions.js';
 
 export function createEarthGrass(scene,site,terrainHeight,random){
   // The main field rises above the astronaut; paths and landing clearance stay low.
@@ -87,9 +86,6 @@ export function createEarthGrass(scene,site,terrainHeight,random){
   material.customProgramCacheKey=()=> 'odyssey-meadow-tiered-golden-v3';
   const root=new THREE.Group();root.name='meadow-grass';root.userData.geometries=[geometry,mediumGeometry,outerGeometry];scene.add(root);
   const dummy=new THREE.Object3D(),color=new THREE.Color(),tileSize=32,capacity=1100;
-  const portals=earthRegionExits('fernlilt');
-  const portalsNearTile=(cx,cz)=>portals.filter(portal=>Math.abs(portal.x-cx*tileSize)<tileSize/2+14&&Math.abs(portal.z-cz*tileSize)<tileSize/2+14);
-  const nearPortal=(near,x,z)=>near.some(portal=>Math.hypot(x-portal.x,z-portal.z)<14);
   const fresh=new THREE.Color(0xcbb154),dry=new THREE.Color(0xe0bd5c);
   const patchPoint=new THREE.Vector2();
   function patchOrigin(cx,cz,i,seed){
@@ -132,10 +128,10 @@ export function createEarthGrass(scene,site,terrainHeight,random){
     let count=0;
     // The underlayer uses a stable subset of the detailed field's patch origins.
     for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++){
-      const nx=cx*5+dx,nz=cz*5+dz,seed=nx*1931+nz*7919,near=portalsNearTile(nx,nz);
+      const nx=cx*5+dx,nz=cz*5+dz,seed=nx*1931+nz*7919;
       for(let i=0;i<capacity;i+=6){
         const p=patchOrigin(nx,nz,i,seed),x=p.x,z=p.y;
-        if(Math.hypot(x,z)>790||waterLevelAt(x,z)!==null||Math.hypot(x,z-4)<6||nearPortal(near,x,z)||random(i+seed,34)>earthGrassDensity(x,z))continue;
+        if(Math.hypot(x,z)>790||waterLevelAt(x,z)!==null||Math.hypot(x,z-4)<6||random(i+seed,34)>earthGrassDensity(x,z))continue;
         const y=terrainHeight(x,z),trail=Math.min(surveyRouteDistance(site,x,z),earthPathDistance(x,z));
         if(trail<earthTrailWidth(x,z)+1.7+random(i+seed,36)*.2||Math.hypot(x-LAKE.x,z-LAKE.z)<32&&y<LAKE.level+.45)continue;
         const rolling=.5+.5*Math.sin(x*.017+Math.sin(z*.012))*Math.cos(z*.019);
@@ -168,13 +164,13 @@ export function createEarthGrass(scene,site,terrainHeight,random){
     tile.x=cx;tile.z=cz;tile.nextIndex=tile.fillCount=0;tile.pending=true;tile.mesh.visible=false;tile.mesh.count=0;
   }
   function fillBatch(tile,budget=capacity){
-    const {mesh,x:cx,z:cz}=tile,seed=cx*1931+cz*7919,end=Math.min(capacity,tile.nextIndex+budget),near=portalsNearTile(cx,cz);let count=tile.fillCount;
+    const {mesh,x:cx,z:cz}=tile,seed=cx*1931+cz*7919,end=Math.min(capacity,tile.nextIndex+budget);let count=tile.fillCount;
     for(let i=tile.nextIndex;i<end;i++){
       const p=patchOrigin(cx,cz,i,seed),x=p.x,z=p.y;
       if(Math.hypot(x,z)>SITE_RADIUS)continue;
       const y=terrainHeight(x,z),lakeshore=Math.hypot(x-LAKE.x,z-LAKE.z)<32&&y<LAKE.level+.45;
       const trail=Math.min(surveyRouteDistance(site,x,z),earthPathDistance(x,z));
-      if(waterLevelAt(x,z)!==null||lakeshore||Math.hypot(x,z-4)<6||nearPortal(near,x,z)||trail<earthTrailWidth(x,z)+1.7+random(i+seed,36)*.2)continue;
+      if(waterLevelAt(x,z)!==null||lakeshore||Math.hypot(x,z-4)<6||trail<earthTrailWidth(x,z)+1.7+random(i+seed,36)*.2)continue;
       const cover=earthGrassDensity(x,z);
       if(random(i+seed,34)>cover)continue;
       const rollingMeadow=.5+.5*Math.sin(x*.017+Math.sin(z*.012))*Math.cos(z*.019);

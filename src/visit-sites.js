@@ -10,7 +10,7 @@ export const visitSites = {
     feature:'Volcanic landscape', goal:'Find the hexagonal basalt outcrop in the volcanic plain.',
     fact:'Venus has a thick carbon-dioxide atmosphere and volcanic terrain. Its surface is about 467°C, at roughly 92 times Earth’s sea-level pressure.',
     conditions:'8.87 m/s² gravity · dense CO₂ atmosphere', fiction:'Imaginary suit and ship shielding make this walk possible. Real spacesuits could not protect a person here. Terrain is illustrative.', source:'https://science.nasa.gov/venus/venus-facts/' },
-  earth: { name:'Earth', action:'Observe living woodland', landmark:'woodland', title:'Fernlilt Grasslands', kind:'surface', gravity:9.81,
+  earth: { name:'Earth', action:'Observe living woodland', landmark:'woodland', title:'Earth landing site', kind:'surface', gravity:9.81, sky:0xd6e2e9, fog:.0007,
     feature:'A world with surface water', goal:'Follow the trail to a fallen branch at the woodland edge.',
     fact:'Earth has abundant liquid water at its surface. Its atmosphere and water cycle help support the only life we know of so far.',
     conditions:'Golden hour · light breeze', fiction:'This small lakeside landscape and its survey beacon are illustrative, rather than a mapped real location.', source:nasa('earth') },

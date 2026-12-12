@@ -1,5 +1,3 @@
-import {getEarthRegion,earthRegionArrival,earthExitNear,validEarthRegion} from './earth-regions.js';
-import {earthRegionResume} from './earth-region-terrain.js';
 import {createRenderScale,sceneRenderPixelRatio} from './render-scale.js';
 import {createFrameRateMeter} from './frame-rate.js';
 import {createEarthMap} from './earth-map.js';
@@ -301,27 +299,19 @@ function readObservations(){
   const items=new Set(Array.isArray(saved)?saved.filter(id=>getVisitSite(id)):[]);
   observationCache={mode:gameMode,items};return items;
 }
-function travelEarthRegion(to){
-  if(surfaceEntryPending||blockingModalOpen()||!earthSurface?.active||earthSurface.worldId!=='earth'||earthSurface.mode!=='walking'||earthSurface.factOpen||!validEarthRegion(to))return;
-  const from=earthSurface.regionId,position=earthSurface.position;
-  if(earthExitNear(from,position.x,position.z)?.to!==to)return;
-  const arrival=earthRegionArrival(to,from);if(!arrival)return;
-  const previous=earthSurface.snapshot();earthMap.close(false);keys.clear();
-  openLandingSite(earthRegionResume(to,from,arrival,previous));
-}
 function openLandingSite(resume=null) {
   if(!resume?.worldId)resume=null;
   const site=getVisitSite(resume?.worldId??selectedId);
-  if(!site||cabinActive||introActive||introDive||surfaceEntryPending||(earthSurface?.active&&!(resume?.worldId==='earth'&&earthSurface.worldId==='earth'&&getEarthRegion(resume.regionId).id!==earthSurface.regionId))||modalOpen()||(!resume&&!canVisitDestination()))return;
+  if(!site||cabinActive||introActive||introDive||surfaceEntryPending||earthSurface?.active||modalOpen()||(!resume&&!canVisitDestination()))return;
   keys.clear();resetMouseLook();velocity.set(0,0,0);boostAmount=0;discoveryDrift=false;
   endUnlockCinematic(true);saveFlightState();
   surfaceEntryPending=true;
   const curtain=document.getElementById('sceneCurtain');curtain.classList.add('covered');
   window.setTimeout(()=>{
     try{
-      if(earthSurface&&(earthSurface.worldId!==site.id||site.id==='earth'&&earthSurface.regionId!==getEarthRegion(resume?.regionId).id)){earthSurface.dispose();earthSurface=null;}
+      if(earthSurface&&earthSurface.worldId!==site.id){earthSurface.dispose();earthSurface=null;}
       if(!earthSurface)earthSurface=createEarthSurface({
-        ship:shipMesh,keys,reducedMotion,site,getPilotName:()=>pilotName,regionId:resume?.regionId||'fernlilt',onRegionTravel:travelEarthRegion,onMotion:motion=>shipAudio.surfaceMotion(motion),
+        ship:shipMesh,keys,reducedMotion,site,getPilotName:()=>pilotName,onMotion:motion=>shipAudio.surfaceMotion(motion),
         hasObservation:()=>readObservations().has(site.id),
         onEvent:(type,details={})=>{
           if(type==='landing'&&site.id==='earth')shipAudio.enterEarthMusic();

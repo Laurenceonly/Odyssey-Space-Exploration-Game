@@ -1,8 +1,5 @@
-import {getEarthRegion,earthRegionExits,earthExitNear,earthNextRegion} from './earth-regions.js';
-import {earthRegionHeight,earthRegionWater,earthRegionWalkable} from './earth-region-terrain.js';
-import {buildEarthRegionEnvironment,buildEarthExitSigns} from './earth-region-environment.js';
 import {createSurfaceNotice} from './surface-notice.js';
-import {earthPathDistance,earthTrailWidth,earthWoodland,earthMeadowCover,earthRegionAt,clearEarthResumePosition,EARTH_SUMMIT,EARTH_STREAM,earthStreamAt,earthGrassDryness,earthGrassDensity} from './earth-layout.js';
+import {earthPathDistance,earthTrailWidth,earthWoodland,earthMeadowCover,clearEarthResumePosition,EARTH_SUMMIT,EARTH_STREAM,earthStreamAt,earthGrassDryness,earthGrassDensity} from './earth-layout.js';
 import * as THREE from 'three';
 import { LAKE, terrainHeight as earthHeight, stepAstronaut as stepBody, walkableAt as earthWalkable, waterLevelAt as earthWater, waterCameraHeight } from './earth-physics.js';
 import { createSurfaceCollider, supportAt } from './surface-collision.js';
@@ -10,7 +7,6 @@ import { createAstronaut } from './astronaut.js';
 import { createBoostSmoke } from './boost-smoke.js';
 import { createSwimWake } from './swim-wake.js';
 import { createHoverboard } from './hoverboard.js';
-import { updateEarthPortalSigns } from './earth-portals.js';
 import { createEarthFlowers } from './earth-flowers.js';
 import { createEarthGrass } from './earth-grass.js';
 import { createLandingGear } from './landing-gear.js';
@@ -19,17 +15,16 @@ import { createSurfaceScanner } from './surface-scanner.js';
 import { getVisitSite, visitFeaturePosition, visitRadius, visitTerrainHeight, surveyRouteDistance } from './visit-sites.js';
 import { buildPlanetEnvironment, buildSurveyBeacon } from './planet-environment.js';
 
-export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{}, getPilotName, reducedMotion, site=getVisitSite('earth'), hasObservation=()=>false,regionId='fernlilt',onRegionTravel=()=>{} }) {
-  const isEarth=site.id==='earth',region=getEarthRegion(regionId),isFernlilt=isEarth&&region.id==='fernlilt';
-  const surfaceWater=(x,z)=>isEarth?earthRegionWater(region.id,x,z):null;
-  const regionCameraHeight=(x,z,y)=>{const water=surfaceWater(x,z);return water===null?y:Math.max(y,water+.3);};
+export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{}, getPilotName, reducedMotion, site=getVisitSite('earth'), hasObservation=()=>false }) {
+  const isEarth=site.id==='earth';
+  const surfaceWater=isEarth?earthWater:()=>null;
   const notes={mercury:'Illustrative terrain; extreme-temperature suit protection is fictional.',venus:'Fictional shielding makes this walk possible. Real spacesuits could not protect you here.',earth:'Wind-swept grasses, sheltered groves, and a winding stream beneath an open sky.',moon:'Illustrative lunar terrain and equipment, with the Moon’s low gravity.',mars:'A reconstructed landscape inspired by ancient Martian waterways.'};
-  const terrainHeight=isEarth?(x,z)=>earthRegionHeight(region.id,x,z):(x,z)=>visitTerrainHeight(site,x,z);
-  const walkableAt=isEarth?(x,z)=>earthRegionWalkable(region.id,x,z):(x,z,obstacles=[])=>Math.hypot(x,z)>visitRadius(site)?'boundary':obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.radius+.35)?'obstacle':null;
+  const terrainHeight=isEarth?earthHeight:(x,z)=>visitTerrainHeight(site,x,z);
+  const walkableAt=(x,z,obstacles=[])=>Math.hypot(x,z)>visitRadius(site)?'boundary':!isEarth&&obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.radius+.35)?'obstacle':null;
   const stepAstronaut=(body,input,dt,obstacles)=>stepBody(body,input,dt,obstacles,{terrainHeight,walkableAt,gravity:site.gravity,waterLevelAt:surfaceWater});
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(isEarth?region.sky:site.sky);
-  scene.fog = isEarth?new THREE.FogExp2(region.sky,region.id==='nacreloom'?.003:region.id==='rainselve'||region.id==='ossamber'?.0018:.0007):site.fog?new THREE.FogExp2(site.sky,site.fog):null;
+  scene.background = new THREE.Color(site.sky);
+  scene.fog = site.fog?new THREE.FogExp2(site.sky,site.fog):null;
   const camera = new THREE.PerspectiveCamera(58, 1, .1, isEarth?5000:650);
   scene.add(new THREE.HemisphereLight(isEarth?0xd6e6fa:0xc4d2dc,isEarth?0x8b7858:0x393230,isEarth?1.55:site.kind==='imagined'?1.5:.85));
   const sun = new THREE.DirectionalLight(isEarth?0xffe3b5:site.id==='venus'?0xffcf89:0xfff4e4,isEarth?2.8:site.light??2.2);
@@ -55,7 +50,7 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
   }
 
   let environment=null,earthGrass=null,meadowGroundTime={value:0};
-  if(isFernlilt) {
+  if(isEarth) {
   const skyMaterial=new THREE.ShaderMaterial({
     side:THREE.BackSide,depthWrite:false,
     uniforms:{sunDirection:{value:sun.position.clone().normalize()}},
@@ -290,10 +285,8 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     scene.add(group);
   }
 
-  } else if(isEarth)environment=buildEarthRegionEnvironment({scene,regionId:region.id,terrainHeight,mesh,material,obstacles});
-  else environment=buildPlanetEnvironment({scene,site,terrainHeight,mesh,material,obstacles});
-  const portalRoutes=isEarth?buildEarthExitSigns(scene,region.id,terrainHeight,obstacles):null;
-  if(!isEarth||isFernlilt)buildSurveyBeacon({scene,site,terrainHeight,mesh,material,obstacles});
+  } else environment=buildPlanetEnvironment({scene,site,terrainHeight,mesh,material,obstacles});
+  buildSurveyBeacon({scene,site,terrainHeight,mesh,material,obstacles});
   const surfaceScanner=createSurfaceScanner();
   const scanUI=document.getElementById('surfaceScanner'),scanTitle=document.getElementById('surfaceScanTitle');
   const scanMeter=document.getElementById('surfaceScanMeter'),scanFill=document.getElementById('surfaceScanFill');
@@ -311,7 +304,7 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
   const landingGear=createLandingGear();landedShip.add(landingGear.root);
   const restingHeight=terrainHeight(0,4)+landingGear.groundOffset*landedShip.scale.y;
   let touchdownAt=-Infinity;
-  if(!isEarth||isFernlilt)obstacles.push({x:0,z:4,radius:3.5},{x:-3.1,z:5,radius:1.2},{x:3.1,z:5,radius:1.2});
+  obstacles.push({x:0,z:4,radius:3.5},{x:-3.1,z:5,radius:1.2},{x:3.1,z:5,radius:1.2});
   const rig=createAstronaut(),astronaut=rig.root;scene.add(astronaut);
   const hoverboard=createHoverboard();astronaut.add(hoverboard);
   const scanFeet=['left-foot','right-foot'].map(name=>astronaut.getObjectByName(name));
@@ -319,7 +312,7 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
   let mode='closed',viewMode='chase',transitionTime=0,elapsed=0;
   let orbitYaw=.55,targetYaw=.55,orbitPitch=.18,targetPitch=.18;
   let messageUntil=0,message='',welcomeUntil=0,cameraBlend=null,firstCameraFrame=true;
-  let sessionExplored=false,jumpPresses=[],welcomeIsRegion=false,lastAudioWater=false,boardEquipped=false,boardHeight=0,boardHeading=0;
+  let sessionExplored=false,jumpPresses=[],lastAudioWater=false,boardEquipped=false,boardHeight=0,boardHeading=0;
   const boostSmoke=createBoostSmoke(scene),boostNozzles=[];
   const boardNozzles=hoverboard.children.filter(child=>child.name==='hoverboard-boost-nozzle');
   let activeBoostNozzles=boostNozzles;
@@ -338,8 +331,7 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     if(mode!=='walking')return;
     if(!factPanel.hidden)closeFact();
     keys.clear();
-    const homeExit=isEarth&&!isFernlilt?earthRegionExits(region.id).find(exit=>exit.to===earthNextRegion(region.id)):null;
-    const bearing=Math.atan2(body.x-(homeExit?.x??0),body.z-(homeExit?.z??4));
+    const bearing=Math.atan2(body.x,body.z-4);
     targetYaw=orbitYaw+Math.atan2(Math.sin(bearing-orbitYaw),Math.cos(bearing-orbitYaw));
     targetPitch=viewMode==='first-person'?THREE.MathUtils.clamp(Math.atan2(body.y+1.7-(restingHeight+1),Math.max(1,Math.hypot(body.x,body.z-4))),-.75,1.05):.18;
     if(reducedMotion.matches){orbitYaw=targetYaw;orbitPitch=targetPitch;}
@@ -375,33 +367,30 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     const distance=Math.hypot(body.x-feature.x,body.z-feature.z);
     const studied=hasObservation();
 
-    text(title,isEarth?region.name:site.title);
+    text(title,site.title);
     objective.hidden=true;
-    text(objective,mode==='walking'?(isEarth&&!isFernlilt?'Explore '+region.name+' or return to orbit.':studied?'Discovery saved. Take a photo or head back to your ship.':site.goal+' · '+Math.round(distance)+' m'):mode==='parked'?'Step outside to explore. Board your ship when you’re ready to leave.':mode==='descending'?'Your ship is landing automatically.':'Your ship is returning to orbit.');
-    text(scienceNote,site.kind==='imagined'?'Imagined terrain and gravity; real '+site.name+' has no walkable surface.':isEarth?region.description:notes[site.id]);
+    text(objective,mode==='walking'?(studied?'Discovery saved. Take a photo or head back to your ship.':site.goal+' · '+Math.round(distance)+' m'):mode==='parked'?'Step outside to explore. Board your ship when you’re ready to leave.':mode==='descending'?'Your ship is landing automatically.':'Your ship is returning to orbit.');
+    text(scienceNote,site.kind==='imagined'?'Imagined terrain and gravity; real '+site.name+' has no walkable surface.':notes[site.id]);
     if(mode!=='walking')factPanel.hidden=true;
-    const shipRange=Math.hypot(body.x,body.z-4),near=(!isEarth||isFernlilt)&&shipRange<8;
-    const exit=isEarth&&mode==='walking'?earthExitNear(region.id,body.x,body.z):null;
-    shipLocator.hidden=mode!=='walking'||isEarth&&!isFernlilt;
+    const shipRange=Math.hypot(body.x,body.z-4),near=shipRange<8;
+    shipLocator.hidden=mode!=='walking';
     if(mode==='walking'){
       const metres=Math.round(shipRange),bearing=Math.atan2(body.x,body.z-4);
-      const homeExit=isEarth&&!isFernlilt?earthRegionExits(region.id).find(e=>e.to===earthNextRegion(region.id)):null;
-      text(shipDistance,homeExit?'Toward ship · '+homeExit.name+' · '+Math.round(Math.hypot(body.x-homeExit.x,body.z-homeExit.z))+' m':'Find ship · '+metres+' m');
-      const homeBearing=homeExit?Math.atan2(body.x-homeExit.x,body.z-homeExit.z):bearing;
-      shipArrow.style.transform='rotate('+(-(homeBearing-orbitYaw))+'rad)';
-      shipLocator.setAttribute('aria-label',homeExit?'Route toward your ship via '+homeExit.name+'. Turn your view toward the route.':'Ship, '+metres+' metres away. Turn your view toward it.');
+      text(shipDistance,'Find ship · '+metres+' m');
+      shipArrow.style.transform='rotate('+(-(bearing-orbitYaw))+'rad)';
+      shipLocator.setAttribute('aria-label','Ship, '+metres+' metres away. Turn your view toward it.');
     }else shipWaypoint.hidden=true;
-    primary.disabled=mode==='descending'||mode==='ascending'||mode==='departing'||mode==='walking'&&!near&&!exit;
-    text(primary,mode==='descending'?'Landing…':mode==='parked'?'Explore':mode==='walking'?(exit?exit.name+' · Coming soon':near?'Board ship':isEarth&&!isFernlilt?'Portals coming soon':'Return to ship'):'Taking off…');
-    secondary.hidden=mode!=='parked'&&!(isEarth&&!isFernlilt&&mode==='walking');text(secondary,mode==='walking'?'Return to orbit':'Take off');
+    primary.disabled=mode==='descending'||mode==='ascending'||mode==='departing'||mode==='walking'&&!near;
+    text(primary,mode==='descending'?'Landing…':mode==='parked'?'Explore':mode==='walking'?(near?'Board ship':'Return to ship'):'Taking off…');
+    secondary.hidden=mode!=='parked';text(secondary,'Take off');
     text(status,mode==='descending'?site.name+' · Landing':mode==='parked'?site.name+' · Ship parked':mode==='walking'?(body.swimming?(body.fastSwimming?'Fast swimming':body.swimExhausted?(body.swimStamina>=.3?'Head-up swim · release Shift':'Head-up swim · recovering'):'Head-up swim'):body.wading?'Wading · head toward the shore to walk':body.swimExhausted?(body.swimStamina>=.3?'Tired · release Shift':'Tired · recovering'):site.conditions):site.name+' · Departure');
     const noticeState=mode!=='walking'?mode:body.swimming?(body.fastSwimming?'fast-swim':body.swimExhausted?'tired-swim':'swim'):body.wading?'wade':body.swimExhausted?'tired':studied?'studied':'walking';
-    const noticeText=mode!=='walking'?objective.textContent:body.swimming||body.wading||body.swimExhausted?status.textContent:studied?'Discovery saved.':isEarth&&!isFernlilt?'Explore this area or return to orbit.':site.goal;
+    const noticeText=mode!=='walking'?objective.textContent:body.swimming||body.wading||body.swimExhausted?status.textContent:studied?'Discovery saved.':site.goal;
     text(status,surfaceNotice.update(elapsed,noticeState,noticeText,3,elapsed<messageUntil?message:''));
     status.classList.toggle('visible',Boolean(status.textContent));
         text(pilotReadout,getPilotName());
     pilotReadout.hidden=mode!=='walking'||viewMode!=='first-person';
-    if(welcomeUntil>elapsed)text(welcome,isEarth?(welcomeIsRegion?region.name:'Welcome to Earth'):('Welcome to '+site.name+', ')+getPilotName());
+    if(welcomeUntil>elapsed)text(welcome,isEarth?'Welcome to Earth':('Welcome to '+site.name+', ')+getPilotName());
     welcome.classList.toggle('visible',welcomeUntil>elapsed&&!['closed','ascending','departing'].includes(mode));
     text(pilotLabel,getPilotName());
     for(const button of cameraButtons){
@@ -435,11 +424,15 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     surfaceScanner.reset();scanUI.hidden=true;
     observationRead=false;factPanel.hidden=true;scienceSource.href=site.source;
     hud.setAttribute('aria-label',site.name+' landing and exploration');
-    elapsed=0;welcomeUntil=0;welcomeIsRegion=Boolean(resume?.entryFrom);messageUntil=0;surfaceNotice.reset();sessionExplored=false;text(welcome,'');
+    elapsed=0;welcomeUntil=0;messageUntil=0;surfaceNotice.reset();sessionExplored=false;text(welcome,'');
     touchdownAt=-Infinity;landingGear.update(0);
     orbitYaw=targetYaw=.55;orbitPitch=targetPitch=.18;viewMode='chase';
     body.swimStamina=1;body.swimExhausted=false;body.fastSwimming=false;body.running=false;
     body.x=6;body.z=7;body.y=terrainHeight(6,7);body.vx=body.vz=body.vy=0;body.grounded=true;body.swimming=body.wading=false;body.support=null;body.boostReady=false;
+    // Old visits in a removed destination resume at the parked ship.
+    if(isEarth&&resume?.regionId&&resume.regionId!=='fernlilt'){
+      resume={...resume,mode:'parked',position:{x:body.x,y:body.y,z:body.z,vy:0,grounded:true}};
+    }
     astronaut.position.set(body.x,body.y,body.z);astronaut.rotation.y=orbitYaw;
     landedShip.position.set(0,restingHeight+54,4);landedShip.visible=true;
     firstCameraFrame=true;cameraBlend=null;
@@ -449,8 +442,8 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     if(valid){
       const saved=resume.position;
       Object.assign(body,{x:saved.x,y:saved.y,z:saved.z,vy:saved.vy,vx:0,vz:0,grounded:saved.grounded===true,swimming:saved.swimming===true,wading:saved.wading===true,boostReady:saved.boostReady===true,swimStamina:Number.isFinite(saved.swimStamina)?THREE.MathUtils.clamp(saved.swimStamina,0,1):1,swimExhausted:saved.swimExhausted===true});
-      if(isFernlilt){
-        const restored=clearEarthResumePosition(body.x,body.z,(x,z)=>!walkableAt(x,z,obstacles,Math.max(body.y,terrainHeight(x,z))));
+      if(isEarth){
+        const restored=clearEarthResumePosition(body.x,body.z,(x,z)=>!earthWalkable(x,z,obstacles,Math.max(body.y,terrainHeight(x,z))));
         if(restored.x!==body.x||restored.z!==body.z){
           body.x=restored.x;body.z=restored.z;body.y=terrainHeight(body.x,body.z);body.vy=0;
           body.grounded=true;body.swimming=body.wading=false;body.boostReady=false;
@@ -469,7 +462,6 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
       astronaut.position.set(body.x,body.y,body.z);astronaut.rotation.y=Number.isFinite(resume.facing)?resume.facing:orbitYaw;
       boardHeading=boardEquipped&&Number.isFinite(resume.boardHeading)?resume.boardHeading:astronaut.rotation.y;
       if(mode==='walking'||mode==='parked'){landedShip.position.y=restingHeight;landingGear.update(1);}
-      if(welcomeIsRegion)welcomeUntil=elapsed+3.5;
       update(0);refresh();
     }else setMode('descending');
     cameraBlend=null;
@@ -486,11 +478,7 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     if(mode==='parked'){
       body.x=6;body.z=7;body.y=terrainHeight(6,7);body.vy=0;body.grounded=true;
       setMode('walking');document.getElementById('universe').focus({preventScroll:true});
-    }else if(mode==='walking'){
-      const exit=isEarth?earthExitNear(region.id,body.x,body.z):null;
-      if(exit){message=exit.name+' · Coming soon';messageUntil=elapsed+2.5;}
-      else if((!isEarth||isFernlilt)&&Math.hypot(body.x,body.z-4)<8)setMode('parked');
-    }
+    }else if(mode==='walking'&&Math.hypot(body.x,body.z-4)<8)setMode('parked');
   }
   function setView(next){
     if(mode!=='walking'||!['first-person','chase'].includes(next)||next===viewMode)return;
@@ -507,7 +495,7 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     message=boardEquipped?'Hoverboard equipped':'Hoverboard put away';messageUntil=elapsed+2.5;
     return true;
   }
-  const depart=()=>{if(mode==='parked')setMode('ascending');else if(isEarth&&!isFernlilt&&mode==='walking')close(true);};
+  const depart=()=>{if(mode==='parked')setMode('ascending');};
   primary.addEventListener('click',activate);
   secondary.addEventListener('click',depart);
   function update(dt,paused=false){
@@ -516,7 +504,6 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     const step=paused?0:dt;
     if(paused)jumpPresses.length=0;
     elapsed+=step;transitionTime+=step;
-    if(portalRoutes)portalRoutes.userData.portalTime.value=reducedMotion.matches?0:elapsed;
     if(animatedWater)animatedWater.uniforms.time.value=reducedMotion.matches?0:elapsed;
     if(earthGrass)earthGrass.userData.update(body.x,body.z,elapsed,reducedMotion.matches,Math.max(0,camera.position.y-terrainHeight(camera.position.x,camera.position.z)),camera.position.x,camera.position.z);
     meadowGroundTime.value=reducedMotion.matches?0:elapsed;
@@ -547,7 +534,7 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     }else{
       landedShip.position.y=restingHeight-compression*landedShip.scale.y;landedShip.rotation.z=0;
     }
-    landedShip.visible=!isEarth||isFernlilt;
+    landedShip.visible=true;
     landingGear.update(gearDeployment,compression);
     let motion={distance:0,speed:0,landed:false,landingSpeed:0};
     if(mode==='walking'&&!paused){
@@ -574,7 +561,6 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     swimMeter.value=body.swimStamina??1;text(swimPercent,Math.round((body.swimStamina??1)*100)+'%');
     wake?.update(step,{active:mode==='walking'&&(body.swimming||body.wading),x:body.x,z:body.z,speed:motion.speed,swimming:body.swimming,reduced:reducedMotion.matches});
     hoverboard.visible=mode==='walking'&&boardEquipped;hoverboard.rotation.y=boardEquipped?-Math.PI/2:0;
-    if(portalRoutes)updateEarthPortalSigns(portalRoutes,body.x,body.z);
     rig.update(step,{...motion,...(boardEquipped?{distance:0,speed:0,running:false,riding:true}:{}),grounded:body.grounded,swimming:body.swimming===true,vy:body.vy,time:elapsed,waterDepth:isEarth?(surfaceWater(body.x,body.z)??terrainHeight(body.x,body.z))-terrainHeight(body.x,body.z):0,reduced:reducedMotion.matches,groundHeight:(x,z)=>supportAt(x,z,body.y+.18,obstacles,terrainHeight,body.support).height+boardHeight});
     astronaut.updateWorldMatrix(true,true);
     boostSmoke.update(step,activeBoostNozzles,body,reducedMotion.matches);
@@ -582,7 +568,7 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     if(walking&&viewMode==='first-person'){
       // Eye-height camera: no artificial head bob, and no visible inside of the helmet.
       desiredCamera.set(body.x,body.y+boardHeight+rig.eyeHeight,body.z);
-      if(isEarth)desiredCamera.y=regionCameraHeight(desiredCamera.x,desiredCamera.z,desiredCamera.y);
+      if(isEarth)desiredCamera.y=waterCameraHeight(desiredCamera.x,desiredCamera.z,desiredCamera.y);
       camera.rotation.set(-orbitPitch,orbitYaw,0,'YXZ');
       desiredQuaternion.copy(camera.quaternion);
     }else{
@@ -591,7 +577,7 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
       focus.set(walking?body.x:0,walking?body.y+1.25:landedShip.position.y+.5,walking?body.z:4);
       desiredCamera.copy(focus).add(new THREE.Vector3(Math.sin(orbitYaw)*distance,elevation,Math.cos(orbitYaw)*distance));
       desiredCamera.y=Math.max(desiredCamera.y,terrainHeight(desiredCamera.x,desiredCamera.z)+.8);
-      if(isEarth)desiredCamera.y=regionCameraHeight(desiredCamera.x,desiredCamera.z,desiredCamera.y);
+      if(isEarth)desiredCamera.y=waterCameraHeight(desiredCamera.x,desiredCamera.z,desiredCamera.y);
       camera.position.copy(desiredCamera);camera.lookAt(focus);desiredQuaternion.copy(camera.quaternion);
     }
     if(firstCameraFrame){camera.position.copy(desiredCamera);camera.quaternion.copy(desiredQuaternion);firstCameraFrame=false;}
@@ -606,10 +592,10 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
       camera.position.copy(desiredCamera);camera.quaternion.copy(desiredQuaternion);
     }
     // Camera-view blends must respect the same waterline constraint.
-    if(isEarth)camera.position.y=regionCameraHeight(camera.position.x,camera.position.z,camera.position.y);
+    if(isEarth)camera.position.y=waterCameraHeight(camera.position.x,camera.position.z,camera.position.y);
     astronaut.visible=walking&&viewMode==='chase'&&camera.position.distanceTo(astronaut.position)>1.2;
     camera.updateMatrixWorld();
-    const scanRange=(!isEarth||isFernlilt)&&Math.hypot(body.x-feature.x,body.z-feature.z)<=3;
+    const scanRange=Math.hypot(body.x-feature.x,body.z-feature.z)<=3;
     const scanBlocked=paused||mode!=='walking'||!factPanel.hidden;
     const scan=surfaceScanner.update(step,{inRange:scanRange,holding:keys.has('KeyR'),blocked:scanBlocked});
     // The hint and interaction share the same proximity check in both camera views.
@@ -636,7 +622,7 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     projected.set(0,landedShip.position.y+2.4,4).project(camera);
     const markerX=(projected.x*.5+.5)*innerWidth,markerY=(-projected.y*.5+.5)*innerHeight;
     const inCopy=markerX<460&&markerY<310;
-    shipWaypoint.hidden=isEarth&&!isFernlilt||!walking||Math.hypot(body.x,body.z-4)<8||projected.z>1||projected.z< -1||markerX<30||markerX>innerWidth-30||markerY<82||markerY>innerHeight-160||inCopy;
+    shipWaypoint.hidden=!walking||Math.hypot(body.x,body.z-4)<8||projected.z>1||projected.z< -1||markerX<30||markerX>innerWidth-30||markerY<82||markerY>innerHeight-160||inCopy;
     if(!shipWaypoint.hidden){shipWaypoint.style.transform='translate3d('+markerX+'px,'+markerY+'px,0) translate(-50%,-100%)';text(shipWaypointText,'Your ship · '+Math.round(Math.hypot(body.x,body.z-4))+' m');}
     projected.set(body.x,body.y+2.16,body.z).project(camera);
     if(!pilotLabel.hidden)pilotLabel.style.transform='translate3d('+((projected.x*.5+.5)*innerWidth)+'px,'+((-projected.y*.5+.5)*innerHeight)+'px,0) translate(-50%,-100%)';
@@ -646,9 +632,8 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     scene,camera,open,close,update,activate,setView,observe,closeFact,terrainHeight,waterLevelAt:surfaceWater,toggleHoverboard,
     get hoverboardEquipped(){return boardEquipped;},
     get hoverboardSpeed(){return Math.hypot(body.vx||0,body.vz||0);},
-    get regionId(){return isEarth?region.id:null;},get regionName(){return isEarth?region.name:site.title;},
     setGraphicsQuality(quality,scale){earthGrass?.userData.setQuality(quality,scale);},
-    snapshot(){if(mode==='closed'||mode==='departing')return null;return {worldId:site.id,regionId:isEarth?region.id:null,mode,hoverboard:boardEquipped,boardHeading:boardEquipped?boardHeading:null,position:{x:body.x,y:body.y,z:body.z,vy:body.vy,grounded:body.grounded,swimming:body.swimming,wading:body.wading,boostReady:body.boostReady===true,swimStamina:body.swimStamina,swimExhausted:body.swimExhausted===true},yaw:targetYaw,pitch:targetPitch,viewMode,facing:astronaut.rotation.y,explored:sessionExplored,transitionTime,elapsed};},
+    snapshot(){if(mode==='closed'||mode==='departing')return null;return {worldId:site.id,mode,hoverboard:boardEquipped,boardHeading:boardEquipped?boardHeading:null,position:{x:body.x,y:body.y,z:body.z,vy:body.vy,grounded:body.grounded,swimming:body.swimming,wading:body.wading,boostReady:body.boostReady===true,swimStamina:body.swimStamina,swimExhausted:body.swimExhausted===true},yaw:targetYaw,pitch:targetPitch,viewMode,facing:astronaut.rotation.y,explored:sessionExplored,transitionTime,elapsed};},
     requestJump(code='KeyJ'){if(mode==='walking'&&!this.factOpen&&jumpPresses.length<2)jumpPresses.push(code);},
     get factOpen(){return !factPanel.hidden;},
     get worldId(){return site.id;},

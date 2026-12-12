@@ -12,12 +12,12 @@ I built Odyssey so my brother could learn about the solar system by exploring it
 
 - **Discovery** gives you a sky full of unidentified destinations. Aim at a world and hold **R** to identify it and add it to your Field Guide.
 - **Exploration** gives you the full destination list from launch. Fly past the Moon, set a course for Jupiter with autopilot, or follow a guided Voyage.
-- **Surface visits** let you land on all eight planets and the Moon. Follow survey flags to local landmarks, or take the hoverboard through the Fernlilt Grasslands on Earth.
+- **Surface visits** let you land on all eight planets and the Moon. Follow survey flags to local landmarks, or take the hoverboard through Earth's grasslands.
 - **Your ship** has a walkable cabin and cockpit with live views through the windows. Discoveries, encounters, and photos are saved in your browser.
 
 ## Where Odyssey is headed
 
-I'm planning to grow Odyssey into a bigger exploration game, with more places to land and more ways to learn once you're there. On Earth, Fernlilt's twelve closed portals mark regions I'd like to make explorable, including Cirelune Marsh and the Dorynth Volcanic Fields.
+I'm planning to grow Odyssey into a bigger exploration game, with more places to land and more ways to learn once you're there.
 
 ## Flight controls
 
