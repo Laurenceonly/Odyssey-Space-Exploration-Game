@@ -1836,7 +1836,7 @@ function buildPlanetList() {
     const button=document.createElement('button');
     button.type='button';button.className='planet-row';button.dataset.id=planet.id;
     button.setAttribute('aria-label',`Select ${planet.name}`);
-    button.innerHTML=`<span class="planet-row-name">${planet.name}</span><span class="planet-row-index">${planet.index}</span>`;
+    button.innerHTML=`<span class="planet-row-name">${planet.name}</span><span class="planet-row-index"></span>`;
     button.prepend(createPlanetIcon(planet));
     button.addEventListener('click',()=>{
       selectPlanet(planet.id,true);
@@ -1887,7 +1887,7 @@ function renderLandmarkList() {
 }
 
 function refreshDiscoveryUI() {
-  document.querySelector('#discoveryCount').textContent=gameMode==='discovery'?`${scannedBodies.size} / ${destinations.length} SCANNED`:'FREE EXPLORATION';
+  document.querySelector('#discoveryCount').textContent=gameMode==='discovery'?`${scannedBodies.size} / ${destinations.length} scanned`:'';
   document.querySelectorAll('.planet-row').forEach(row=>{
     const planet=destinations.find(item=>item.id===row.dataset.id);
     const scanned=scannedBodies.has(row.dataset.id);
@@ -1924,9 +1924,8 @@ function endUnlockCinematic(immediate=false) {
 function showUnlockCinematic(planet,fact) {
   endUnlockCinematic(true);
   const overlay=document.querySelector('#unlockCinematic');
-  document.querySelector('#unlockKickerText').textContent=planet.id==='comet'?'OBJECT DISCOVERED':'WORLD DISCOVERED';
-  document.querySelector('#unlockName').textContent=planet.name;
-  document.querySelector('#unlockCount').textContent=`${scannedBodies.size} / ${destinations.length}`;
+  document.querySelector('#unlockName').textContent=planet.name+' discovered';
+  document.querySelector('#unlockCount').textContent=`${scannedBodies.size} of ${destinations.length} scanned`;
   document.querySelector('#unlockFact').textContent=fact;
   overlay.hidden=false;
   unlockCinematicActive=true;
@@ -2040,8 +2039,7 @@ function setDiscoveryOpen(open) {
   toggle.setAttribute('aria-expanded',open?'true':'false');
   toggle.textContent=open?'Hide facts':'More facts';
   if(!open)return;
-  document.querySelector('#discoveryKicker').textContent='FIELD NOTES';
-  document.querySelector('#discoveryHeading').textContent=`${planet.name} up close`;
+  document.querySelector('#discoveryHeading').textContent=`${planet.name} facts`;
   document.querySelector('#discoveryLead').textContent=facts.lead;
   const stats=document.querySelector('#discoveryStats');
   stats.replaceChildren();
@@ -2086,7 +2084,6 @@ function selectPlanet(id,preview=false) {
   document.querySelectorAll('.planet-row').forEach(row=>{
     const active=row.dataset.id===id;row.classList.toggle('active',active);row.setAttribute('aria-current',active?'true':'false');
   });
-  document.querySelector('#guideNumber').textContent=planet.index;
   document.querySelector('#planetType').textContent=planet.type;
   document.querySelector('#planetName').textContent=planet.name;
   document.querySelector('#planetSymbol').textContent=planet.symbol;
@@ -2423,7 +2420,7 @@ function renderVoyages() {
   const current=voyages.find(route=>route.id===voyageState?.id);
   progress.hidden=!current;
   const label=current?`Voyages ${voyageState.index}/${current.stops.length}`:'Voyages';
-  document.querySelector('#voyageButton').textContent=label;
+  document.querySelector('#voyageButton span').textContent=label;
   document.querySelector('#voyagePanelButton').textContent=label;
   if(!current)return;
   const done=voyageState.index>=current.stops.length;
@@ -2630,9 +2627,8 @@ function setLogTab(tab) {
   document.querySelector('#logCount').textContent=showPhotos
     ?`${photos.length} ${photos.length===1?'PHOTO':'PHOTOS'}`
     :`${captainLog.length} ${captainLog.length===1?'ENTRY':'ENTRIES'}`;
-  document.querySelector('#logSummary').textContent=showPhotos
-    ?`${gameMode==='discovery'?'Discovery':'Exploration'} photo collection`
-    :gameMode==='discovery'?`${scannedBodies.size} of ${destinations.length} discoveries scanned · Discovery voyage`:'Free exploration voyage';
+  document.querySelector('#logSummary').textContent=!showPhotos&&gameMode==='discovery'
+    ?`${scannedBodies.size} of ${destinations.length} scanned`:'';
 }
 
 function openLog() {
@@ -3265,7 +3261,9 @@ function animate() {
   backpack.update(Boolean(earthSurface?.active&&earthSurface.mode==='walking'),modalOpen()||Boolean(earthSurface?.factOpen),Boolean(earthSurface?.hoverboardEquipped));
   if(earthSurface?.active){
     shipAudio.setEarthWind(earthSurface.worldId==='earth'&&!document.hidden&&!blockingModalOpen()&&!earthSurface.factOpen);
-    earthSurface.update(dt,blockingModalOpen()||document.hidden||earthSurface.factOpen);
+    const mapDeployment=earthMap.deployment;
+    earthSurface.update(dt,blockingModalOpen()||document.hidden||earthSurface.factOpen,mapDeployment);
+    if(mapDeployment!==null&&mapDeployment<.56)earthMap.projectFrom(earthSurface.mapProjectionOrigin());
     shipAudio.setHoverboardSound(earthSurface.hoverboardEquipped&&!document.hidden&&!blockingModalOpen()&&!earthSurface.factOpen,earthSurface.hoverboardSpeed);
     speedContext.clearRect(0,0,speedCanvas.width,speedCanvas.height);
     shipAudio.update(0,0,true,false);

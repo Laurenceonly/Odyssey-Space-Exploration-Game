@@ -1,5 +1,5 @@
 import {createSurfaceNotice} from './surface-notice.js';
-import {earthPathDistance,earthTrailWidth,earthWoodland,earthMeadowCover,clearEarthResumePosition,EARTH_SUMMIT,EARTH_STREAM,earthStreamAt,earthGrassDryness,earthGrassDensity} from './earth-layout.js';
+import {earthPathDistance,earthTrailWidth,earthWoodland,earthMeadowCover,clearEarthResumePosition,EARTH_PATHS,EARTH_SUMMIT,EARTH_STREAM,earthStreamAt,earthGrassDryness,earthGrassDensity} from './earth-layout.js';
 import * as THREE from 'three';
 import { LAKE, terrainHeight as earthHeight, stepAstronaut as stepBody, walkableAt as earthWalkable, waterLevelAt as earthWater, waterCameraHeight } from './earth-physics.js';
 import { createSurfaceCollider, supportAt } from './surface-collision.js';
@@ -306,6 +306,68 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
   let touchdownAt=-Infinity;
   obstacles.push({x:0,z:4,radius:3.5},{x:-3.1,z:5,radius:1.2},{x:3.1,z:5,radius:1.2});
   const rig=createAstronaut(),astronaut=rig.root;scene.add(astronaut);
+  const wrist=astronaut.getObjectByName('left-elbow');
+  function fitProjector(){
+    const projection=new THREE.Group();
+    projection.name='wrist-hologram';projection.position.set(0,-.22,.04);projection.visible=false;
+    wrist.add(projection);
+    const glow=(color,opacity)=>({color,opacity,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});
+    const emitter=new THREE.Mesh(new THREE.PlaneGeometry(.054,.026),new THREE.MeshBasicMaterial({...glow(0x95fff1,.88),side:THREE.DoubleSide}));
+    projection.add(emitter);
+    const lift=.244,depth=.025,halfWidth=.205,halfHeight=.105;
+    const card=new THREE.Mesh(new THREE.PlaneGeometry(halfWidth*2,halfHeight*2),new THREE.MeshBasicMaterial({...glow(0x23bedb,.10),side:THREE.DoubleSide}));
+    card.position.set(0,lift,depth);projection.add(card);
+    const corners=[[-halfWidth,lift-halfHeight],[halfWidth,lift-halfHeight],[halfWidth,lift+halfHeight],[-halfWidth,lift+halfHeight]];
+    const frame=new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(corners.map(([x,y])=>new THREE.Vector3(x,y,depth))),new THREE.LineBasicMaterial(glow(0x79ffff,.64)));
+    projection.add(frame);
+    const grid=[];
+    for(let i=-5;i<=5;i++){
+      const x=i*halfWidth/6;
+      grid.push(x,lift-halfHeight,depth+.001,x,lift+halfHeight,depth+.001);
+    }
+    for(let i=-2;i<=2;i++){
+      const y=lift+i*halfHeight/3;
+      grid.push(-halfWidth,y,depth+.001,halfWidth,y,depth+.001);
+    }
+    const gridGeometry=new THREE.BufferGeometry();
+    gridGeometry.setAttribute('position',new THREE.Float32BufferAttribute(grid,3));
+    projection.add(new THREE.LineSegments(gridGeometry,new THREE.LineBasicMaterial(glow(0x59dcf0,.20))));
+    const beam=new THREE.Mesh(new THREE.PlaneGeometry(.41,.18),new THREE.ShaderMaterial({
+      transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,toneMapped:false,
+      vertexShader:'varying vec2 lightUv; void main(){lightUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+      fragmentShader:`
+        varying vec2 lightUv;
+        void main(){
+          float height=lightUv.y;
+          float width=mix(.04,.49,height);
+          float edge=1.0-smoothstep(.08,1.0,abs(lightUv.x-.5)/width);
+          float strength=edge*pow(1.0-height,1.6)*smoothstep(0.0,.10,height);
+          gl_FragColor=vec4(.31,.85,1.0,.55*strength);
+        }
+      `,
+    }));
+    beam.position.set(0,.09,depth*.5);projection.add(beam);
+    const trailMaterial=new THREE.LineBasicMaterial(glow(0xacf9ff,.88));
+    for(const trail of EARTH_PATHS){
+      const points=trail.map(([x,z])=>new THREE.Vector3((x+46)*.00054,lift-(z+44)*.00035,depth+.001));
+      projection.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),trailMaterial));
+    }
+    return projection;
+  }
+  const wristHologram=isEarth?fitProjector():null;
+  const visorArm=isEarth?wrist.clone():null;
+  const visorHologram=visorArm?.getObjectByName('wrist-hologram');
+  const wristProjection=new THREE.Vector3();
+  const upright=new THREE.Vector3(0,1,0),viewLevel=new THREE.Vector3();
+  const hologramFacing=new THREE.Matrix4(),wristRotation=new THREE.Quaternion();
+  const projectedRotation=new THREE.Quaternion(),hologramTarget=new THREE.Quaternion(),tiltRotation=new THREE.Quaternion();
+  const hologramTilt=new THREE.Euler(),lastCuffPosition=new THREE.Vector3(),cuffVelocity=new THREE.Vector3(),cameraRight=new THREE.Vector3();
+  let projectedCuff=null;
+  if(visorArm){
+    visorArm.visible=false;
+    visorArm.traverse(part=>{part.castShadow=false;});
+    camera.add(visorArm);scene.add(camera);
+  }
   const hoverboard=createHoverboard();astronaut.add(hoverboard);
   const scanFeet=['left-foot','right-foot'].map(name=>astronaut.getObjectByName(name));
   const body={x:6,y:0,z:7,vx:0,vz:0,vy:0,grounded:true};
@@ -498,7 +560,7 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
   const depart=()=>{if(mode==='parked')setMode('ascending');};
   primary.addEventListener('click',activate);
   secondary.addEventListener('click',depart);
-  function update(dt,paused=false){
+  function update(dt,paused=false,mapDeployment=null){
     const ratio=innerWidth/innerHeight;
     if(camera.aspect!==ratio){camera.aspect=ratio;camera.updateProjectionMatrix();}
     const step=paused?0:dt;
@@ -549,7 +611,7 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
       onMotion({...motion,distance:boardEquipped?0:motion.distance,inWater,grounded:boardEquipped?false:body.grounded,jumped:wasGrounded&&!body.grounded&&!audioWater&&body.vy>0,enteredWater:!lastAudioWater&&audioWater});lastAudioWater=audioWater;
       jumpPresses.length=0;
       if(motion.boosted){activeBoostNozzles=boardEquipped?boardNozzles:boostNozzles;boostSmoke.trigger();}
-      if(motion.blocked==='boundary'){message='Edge of this area · follow a marked route to continue';messageUntil=elapsed+1.5;}
+      if(motion.blocked==='boundary'){message='Edge of landing area';messageUntil=elapsed+1.5;}
       boardHeight=boardEquipped?.22+(reducedMotion.matches?0:Math.sin(elapsed*2)*.012):0;
       astronaut.position.set(body.x,body.y+boardHeight,body.z);
       if(boardEquipped&&motion.speed>.1)boardHeading=Math.atan2(-body.vx,-body.vz);
@@ -561,7 +623,9 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     swimMeter.value=body.swimStamina??1;text(swimPercent,Math.round((body.swimStamina??1)*100)+'%');
     wake?.update(step,{active:mode==='walking'&&(body.swimming||body.wading),x:body.x,z:body.z,speed:motion.speed,swimming:body.swimming,reduced:reducedMotion.matches});
     hoverboard.visible=mode==='walking'&&boardEquipped;hoverboard.rotation.y=boardEquipped?-Math.PI/2:0;
-    rig.update(step,{...motion,...(boardEquipped?{distance:0,speed:0,running:false,riding:true}:{}),grounded:body.grounded,swimming:body.swimming===true,vy:body.vy,time:elapsed,waterDepth:isEarth?(surfaceWater(body.x,body.z)??terrainHeight(body.x,body.z))-terrainHeight(body.x,body.z):0,reduced:reducedMotion.matches,groundHeight:(x,z)=>supportAt(x,z,body.y+.18,obstacles,terrainHeight,body.support).height+boardHeight});
+    const wristRaise=isEarth&&!paused&&mapDeployment!==null
+      ?(reducedMotion.matches?1:THREE.MathUtils.smoothstep(mapDeployment,0,.28)):0;
+    rig.update(step,{...motion,...(boardEquipped?{distance:0,speed:0,running:false,riding:true}:{}),grounded:body.grounded,swimming:body.swimming===true,vy:body.vy,time:elapsed,waterDepth:isEarth?(surfaceWater(body.x,body.z)??terrainHeight(body.x,body.z))-terrainHeight(body.x,body.z):0,reduced:reducedMotion.matches,groundHeight:(x,z)=>supportAt(x,z,body.y+.18,obstacles,terrainHeight,body.support).height+boardHeight,wristRaise});
     astronaut.updateWorldMatrix(true,true);
     boostSmoke.update(step,activeBoostNozzles,body,reducedMotion.matches);
     const walking=mode==='walking';
@@ -594,6 +658,30 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     // Camera-view blends must respect the same waterline constraint.
     if(isEarth)camera.position.y=waterCameraHeight(camera.position.x,camera.position.z,camera.position.y);
     astronaut.visible=walking&&viewMode==='chase'&&camera.position.distanceTo(astronaut.position)>1.2;
+    if(visorArm){
+      visorArm.visible=!astronaut.visible&&wristRaise>0;
+      visorArm.position.set(-.43,-.20-(1-wristRaise)*.33,-.72);
+      visorArm.rotation.set(-.18,0,1.38);
+      const lit=wristRaise>0&&(reducedMotion.matches||mapDeployment>.19);
+      wristHologram.visible=astronaut.visible&&lit;
+      visorHologram.visible=visorArm.visible&&lit;
+      if(lit){
+        const hologram=visorArm.visible?visorHologram:wristHologram;
+        hologram.getWorldPosition(wristProjection);
+        viewLevel.copy(camera.position);viewLevel.y=wristProjection.y;
+        hologramFacing.lookAt(viewLevel,wristProjection,upright);
+        const tracking=projectedCuff===hologram&&!reducedMotion.matches&&step>0;
+        cameraRight.set(1,0,0).applyQuaternion(camera.quaternion);
+        const speed=tracking?cuffVelocity.subVectors(wristProjection,lastCuffPosition).dot(cameraRight)/step:0;
+        const sway=THREE.MathUtils.clamp(-speed*.055,-.12,.12);
+        hologramTilt.set(-.23,0,sway);
+        hologramTarget.setFromRotationMatrix(hologramFacing).multiply(tiltRotation.setFromEuler(hologramTilt));
+        // The beam origin follows the cuff exactly. Only the pane orientation lags.
+        projectedRotation.slerp(hologramTarget,tracking?1-Math.exp(-12*step):1);
+        hologram.quaternion.copy(projectedRotation).premultiply(hologram.parent.getWorldQuaternion(wristRotation).invert());
+        lastCuffPosition.copy(wristProjection);projectedCuff=hologram;
+      }else projectedCuff=null;
+    }
     camera.updateMatrixWorld();
     const scanRange=Math.hypot(body.x-feature.x,body.z-feature.z)<=3;
     const scanBlocked=paused||mode!=='walking'||!factPanel.hidden;
@@ -630,6 +718,13 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
   }
   return {
     scene,camera,open,close,update,activate,setView,observe,closeFact,terrainHeight,waterLevelAt:surfaceWater,toggleHoverboard,
+    mapProjectionOrigin(){
+      const emitter=visorArm?.visible?visorHologram:wristHologram;
+      if(!emitter?.visible)return null;
+      emitter.getWorldPosition(wristProjection).project(camera);
+      if(Math.abs(wristProjection.x)>1||Math.abs(wristProjection.y)>1||Math.abs(wristProjection.z)>1)return null;
+      return {x:(wristProjection.x*.5+.5)*innerWidth,y:(.5-wristProjection.y*.5)*innerHeight};
+    },
     get hoverboardEquipped(){return boardEquipped;},
     get hoverboardSpeed(){return Math.hypot(body.vx||0,body.vz||0);},
     setGraphicsQuality(quality,scale){earthGrass?.userData.setQuality(quality,scale);},

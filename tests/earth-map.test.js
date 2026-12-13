@@ -11,7 +11,7 @@ test('map opens from its button, saves fog, closes with M, and keeps other plane
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
   const ids=new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(([,id])=>id));
   const calls=[],labels=[];
-  const context=new Proxy({}, {get:(_,key)=> (...args)=>{if(key==='drawImage')calls.push(args);if(key==='fillText')labels.push(args[0]);if(key==='createRadialGradient')return {addColorStop(){}};}});
+  const context=new Proxy({}, {get:(_,key)=> (...args)=>{if(key==='drawImage')calls.push(args);if(key==='fillText')labels.push(args[0]);if(key==='createRadialGradient')return {addColorStop(){}};if(key==='createImageData')return {data:new Uint8ClampedArray(args[0]*args[1]*4)};}});
   class Element{
     constructor(){this.listeners=new Map();this.hidden=false;this.open=false;this.children=[];this.isConnected=true;this.textContent='';this.style={};const classes=new Set();this.classList={add:name=>classes.add(name),remove:name=>classes.delete(name),contains:name=>classes.has(name)};}
     addEventListener(type,handler){if(!this.listeners.has(type))this.listeners.set(type,[]);this.listeners.get(type).push(handler);}
@@ -45,20 +45,23 @@ test('map opens from its button, saves fog, closes with M, and keeps other plane
     surface.position={x:6,z:7};now+=500;map.update();
     assert.ok(!ids.has('earthMapRegionsToggle')&&!ids.has('earthMapRegionPanel'));
     assert.ok(labels.includes('Your ship')&&labels.includes('You are here'));
-    assert.ok(labels.every(label=>['Pond','Your ship','You are here','100 m','50 m'].includes(label)));
+    assert.ok(labels.every(label=>['Pond','Ridge','Stream','Your ship','You are here','100 m','50 m'].includes(label)));
     get('earthMapPin').emit('click');
     assert.equal(get('earthMapPinControls').hidden,false);
     assert.equal(get('earthMapPin')['aria-expanded'],'true');
     assert.equal(focused,get('earthMapPinX'));
     get('earthMapPinX').valueAsNumber=20;get('earthMapPinZ').valueAsNumber=30;
     get('earthMapPlacePin').emit('click');assert.match(get('earthMapWaypoint').textContent,/Waypoint/);
-    get('earthMapPin').emit('click');assert.equal(get('earthMapPinControls').hidden,true);
+    assert.equal(get('earthMapPinControls').hidden,true);
     get('earthMapZoomIn').emit('click');assert.equal(get('earthMapZoomLabel').textContent,'3.5×');
+    get('earthMapOverview').emit('click');assert.equal(get('earthMapZoomLabel').textContent,'1.0×');
+    get('earthMapCenter').emit('click');assert.equal(get('earthMapZoomLabel').textContent,'3.0×');
     assert.ok(calls.length>=2,'renders terrain and fog layers');
     get('earthMapCanvas').emit('click',{clientX:384,clientY:384});
     assert.match(get('earthMapWaypoint').textContent,/Waypoint/);
     get('earthMapClear').emit('click');assert.equal(get('earthMapClear').hidden,true);
     get('earthMapDialog').emit('keydown',{code:'KeyM',target:get('closeEarthMap'),stopPropagation(){},preventDefault(){},repeat:false});
+    await new Promise(resolve=>setTimeout(resolve,230));
     assert.equal(map.active,false);assert.equal(closes,1);
     map.open();get('closeEarthMap').emit('click');
     assert.equal(map.active,true,'keep the map visible for its exit fade');
@@ -68,7 +71,11 @@ test('map opens from its button, saves fog, closes with M, and keeps other plane
     assert.equal(get('earthMapDialog').classList.contains('is-closing'),false);
     assert.ok(storage.has(earthMapStorageKey('discovery')));
     for(const position of [{x:34,z:-30},{x:-67,z:-9}]){surface.position=position;map.update();}
-    map.open();map.close();
+    assert.equal(get('earthDiscoveryName').textContent,'West Ridge');
+    map.open();
+    assert.ok(labels.includes('Azure Pond'));
+    assert.match(get('earthMapProgress').textContent,/% explored/);
+    map.close();
     mode='exploration';surface.position={x:6,z:7};map.update();map.open();map.close();
     assert.ok(storage.has(earthMapStorageKey('exploration')));
     map.reset('discovery');assert.equal(storage.has(earthMapStorageKey('discovery')),false);assert.equal(storage.has(earthMapStorageKey('exploration')),true);

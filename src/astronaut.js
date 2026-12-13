@@ -78,7 +78,6 @@ export function createAstronaut() {
     const shoulder=new THREE.Group();shoulder.position.set(side*.31,1.39,0);torso.add(shoulder);
     part(new THREE.SphereGeometry(.13,12,10),white,shoulder,[0,0,0]);
     part(capsule(.087,.16),white,shoulder,[side*.035,-.15,0]);
-    part(new THREE.BoxGeometry(.03,.12,.13),orange,shoulder,[side*.125,-.06,-.01]);
     shoulder.name=side<0?'left-shoulder':'right-shoulder';
     const elbow=new THREE.Group();elbow.name=side<0?'left-elbow':'right-elbow';elbow.position.set(side*.04,-.31,0);shoulder.add(elbow);
     part(new THREE.SphereGeometry(.085,12,8),white,elbow,[0,0,0]);
@@ -113,7 +112,7 @@ export function createAstronaut() {
     const a=crawlKeys[i],b=crawlKeys[i+1],u=ease((t-a[0])/(b[0]-a[0]));
     return {shoulder:THREE.MathUtils.lerp(a[1],b[1],u),spread:side*THREE.MathUtils.lerp(a[2],b[2],u),elbow:THREE.MathUtils.lerp(a[3],b[3],u)};
   }
-  function update(dt,{distance=0,speed=0,running:run=false,riding=false,grounded=true,swimming=false,fastSwimming=false,vy=0,landed=false,landingSpeed=0,time=0,reduced=false,waterDepth=10,groundHeight=()=>0}={}){
+  function update(dt,{distance=0,speed=0,running:run=false,riding=false,grounded=true,swimming=false,fastSwimming=false,vy=0,landed=false,landingSpeed=0,time=0,reduced=false,waterDepth=10,groundHeight=()=>0,wristRaise=0}={}){
     dt=Math.min(.1,Math.max(0,dt));
     if(dt===0&&initialized)return;
     // Solve grounded foot placement in the unposed frame, then apply the
@@ -295,9 +294,14 @@ export function createAstronaut() {
       const swimSpread=THREE.MathUtils.lerp(limb.side*(.5+tread*.12),THREE.MathUtils.lerp(limb.side*(.3+(1-breastStroke)*.2),crawl.spread,fastSwimWeight),swimDrive);
       strokeTarget.setFromEuler(strokeEuler.set(swimShoulder,0,swimSpread));
       armTarget.slerp(strokeTarget,swimWeight);
-      limb.shoulder.quaternion.slerp(armTarget,1-Math.exp(-14*dt));
+      const raising=limb.side<0?wristRaise:0;
+      if(raising)armTarget.slerp(strokeTarget.setFromEuler(strokeEuler.set(.64,-.36,.35)),raising);
+      const armBlend=raising&&reduced?1:1-Math.exp(-14*dt);
+      limb.shoulder.quaternion.slerp(armTarget,armBlend);
       const swimElbow=THREE.MathUtils.lerp(.8,THREE.MathUtils.lerp(.65+breastRecovery*.55,crawl.elbow,fastSwimWeight),swimDrive);
-      limb.elbow.rotation.x=THREE.MathUtils.damp(limb.elbow.rotation.x,THREE.MathUtils.lerp(landElbow,swimElbow,swimWeight),14,dt);
+      const elbowBend=THREE.MathUtils.lerp(THREE.MathUtils.lerp(landElbow,swimElbow,swimWeight),1.31,raising);
+      limb.elbow.rotation.x=THREE.MathUtils.lerp(limb.elbow.rotation.x,elbowBend,armBlend);
+      limb.elbow.rotation.z=THREE.MathUtils.lerp(limb.elbow.rotation.z,raising*.62,armBlend);
     }
     // Rotate the entire articulated suit around its hips, not just its chest.
     // At speed the body lies about 9 degrees above horizontal, with legs trailing.
@@ -309,8 +313,11 @@ export function createAstronaut() {
     swimOffset.y+=.88+.05*proneWeight;
     pelvis.position.add(swimOffset);
     // Extend the neck to keep the visor near the surface during the pull.
-    head.rotation.x=THREE.MathUtils.damp(head.rotation.x,.9*proneWeight-.45*proneWeight*fastSwimWeight,8,dt);
-    head.rotation.y=THREE.MathUtils.damp(head.rotation.y,riding?-1.35:reduced?0:Math.max(0,Math.sin(swimPhase*Math.PI*2))*.55*proneWeight*fastSwimWeight,8,dt);
+    const headPitch=.9*proneWeight-.45*proneWeight*fastSwimWeight;
+    const headYaw=riding?-1.35:reduced?0:Math.max(0,Math.sin(swimPhase*Math.PI*2))*.55*proneWeight*fastSwimWeight;
+    const headBlend=wristRaise&&reduced?1:1-Math.exp(-8*dt);
+    head.rotation.x=THREE.MathUtils.lerp(head.rotation.x,THREE.MathUtils.lerp(headPitch,-.29,wristRaise),headBlend);
+    head.rotation.y=THREE.MathUtils.lerp(head.rotation.y,THREE.MathUtils.lerp(headYaw,.19,wristRaise),headBlend);
 
     previousPosition.copy(position);previousYaw=yaw;initialized=true;wasMoving=moving;wasGrounded=grounded;
   }

@@ -1,5 +1,11 @@
 import {SITE_RADIUS} from './earth-physics.js';
 export const MAP_EXTENT=576,MAP_CELL=12,MAP_GRID=MAP_EXTENT*2/MAP_CELL;
+let playableCells=0;
+for(let row=0;row<MAP_GRID;row++){
+  for(let col=0;col<MAP_GRID;col++){
+    if(Math.hypot((col+.5)*MAP_CELL-MAP_EXTENT,(row+.5)*MAP_CELL-MAP_EXTENT)<=SITE_RADIUS)playableCells++;
+  }
+}
 const validCell=id=>Number.isInteger(id)&&id>=0&&id<MAP_GRID*MAP_GRID;
 export const earthMapStorageKey=mode=>'odyssey-'+(mode==='exploration'?'exploration':'discovery')+'-earth-map-v1';
 export function createEarthMapState(saved=null){
@@ -17,6 +23,7 @@ export function createEarthMapState(saved=null){
   const inside=(x,z)=>Number.isFinite(x)&&Number.isFinite(z)&&Math.hypot(x,z)<=SITE_RADIUS;
   return {
     explored,
+    get progress(){return Math.min(100,100*explored.size/playableCells);},
     visit(x,z){
       if(!inside(x,z))return false;
       const oldSize=explored.size;
