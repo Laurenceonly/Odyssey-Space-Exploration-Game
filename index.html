@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <meta name="description" content="A first-person voyage through a stylized solar system." />
-    <title>Odyssey — Solar system explorer</title>
+    <title>Odyssey</title>
   </head>
   <body>
     <div id="app" hidden class="intro-mode guide-hidden camera-chase loading-mode">
@@ -18,32 +18,66 @@
       <section id="introOverlay" class="intro-overlay" role="dialog" aria-modal="true" aria-labelledby="introTitle" inert>
         <div class="intro-copy">
           <h1 id="introTitle">Odyssey</h1>
-          <blockquote class="intro-quote"><p>“That’s one small step for a man, one giant leap for mankind.”</p><cite>Neil Armstrong · Apollo 11</cite></blockquote>
-          <div class="intro-modes" role="group" aria-label="Flight mode">
-            <button class="intro-mode-option" data-mode="discovery" type="button" aria-pressed="true"><strong>Discovery</strong><span>Scan worlds and a passing comet</span></button>
-            <button class="intro-mode-option" data-mode="exploration" type="button" aria-pressed="false"><strong>Exploration</strong><span>Travel and learn freely</span></button>
+          <div class="intro-menu-stack">
+            <nav id="introMenu" class="intro-menu" aria-label="Main menu">
+              <button id="resumeGameButton" class="intro-action" type="button" hidden>Continue</button>
+              <button id="newGameButton" class="intro-action" type="button" aria-controls="introModes" aria-expanded="false">New Game <span class="intro-chevron" aria-hidden="true"></span></button>
+              <button id="introSettingsButton" class="intro-action" type="button" aria-haspopup="dialog" aria-controls="settingsForm">Settings</button>
+            </nav>
+            <nav id="introModes" class="intro-menu" aria-label="Choose flight mode" aria-hidden="true" inert>
+              <button id="discoveryModeButton" class="intro-option" type="button" aria-labelledby="discoveryModeLabel" aria-describedby="discoveryModeDescription">
+                <svg class="intro-mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/></svg>
+                <span><strong id="discoveryModeLabel">Discovery</strong><small id="discoveryModeDescription">Scan worlds and a passing comet</small></span>
+              </button>
+              <button id="explorationModeButton" class="intro-option" type="button" aria-labelledby="explorationModeLabel" aria-describedby="explorationModeDescription">
+                <svg class="intro-mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.8 8.2-2.3 5.3-5.3 2.3 2.3-5.3Z"/></svg>
+                <span><strong id="explorationModeLabel">Exploration</strong><small id="explorationModeDescription">Travel and learn freely</small></span>
+              </button>
+              <button id="introBackButton" class="intro-back" type="button" aria-keyshortcuts="Escape">Back</button>
+            </nav>
           </div>
-          <button id="playButton" class="intro-play" type="button" hidden>Play <span class="play-glyph" aria-hidden="true"></span></button>
-          <div id="discoveryChoice" class="discovery-choice" aria-labelledby="discoveryChoiceTitle">
-            <h2 id="discoveryChoiceTitle">Your discovery voyage</h2>
-            <p id="discoverySaveStatus">Checking saved voyage…</p>
-            <div class="discovery-choice-actions">
-              <button id="resumeGameButton" class="intro-play" type="button" disabled>Resume game <span class="play-glyph" aria-hidden="true"></span></button>
-              <button id="newGameButton" class="intro-new-game" type="button">New game</button>
-            </div>
-          </div>
-          <section class="intro-updates" aria-labelledby="introUpdatesTitle">
-            <div class="intro-updates-heading"><h2 id="introUpdatesTitle">What’s new</h2><time id="introUpdateDate"></time></div>
-            <p class="intro-update-title" id="introUpdateTitle"></p>
-            <p class="intro-update-summary" id="introUpdateSummary"></p>
-            <button id="openUpdates" class="updates-trigger" type="button" aria-haspopup="dialog" aria-controls="updatesDialog">Update history</button>
-          </section>
+        </div>
+        <blockquote class="intro-quote">
+          <p>“That’s one small step for a man, one giant leap for mankind.”</p>
+          <cite>Neil Armstrong · Apollo 11</cite>
+        </blockquote>
+        <div class="intro-footer">
+          <button id="openUpdates" class="intro-footer-link" type="button" aria-haspopup="dialog" aria-controls="updatesDialog">What’s New</button>
+          <button id="openCredits" class="intro-footer-link" type="button" aria-haspopup="dialog" aria-controls="creditsDialog">Credits</button>
         </div>
       </section>
 
+      <dialog id="newDiscoveryDialog" class="updates-dialog intro-confirm" aria-labelledby="newDiscoveryTitle" aria-describedby="newDiscoveryDescription">
+        <h2 id="newDiscoveryTitle">Start a new Discovery game?</h2>
+        <p id="newDiscoveryDescription">This will replace your saved Discovery voyage and its progress.</p>
+        <form method="dialog">
+          <button value="cancel" type="submit" autofocus>Cancel</button>
+          <button value="start" type="submit">Start new game</button>
+        </form>
+      </dialog>
+
       <dialog id="updatesDialog" class="updates-dialog" aria-labelledby="updatesTitle">
-        <header class="updates-header"><div><h2 id="updatesTitle">Update history</h2><p>What’s been added to Odyssey</p></div><button id="closeUpdates" type="button" aria-label="Close update history"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+        <header class="updates-header"><div><h2 id="updatesTitle">Update history</h2><p>What’s been added to Odyssey</p></div><button id="closeUpdates" class="intro-dialog-close" type="button" aria-label="Close update history"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
         <div id="updatesEntries" class="updates-entries"></div>
+        <div class="updates-actions">
+          <button id="updatesViewMore" type="button" aria-controls="updatesEntries" aria-expanded="false">View more</button>
+        </div>
+      </dialog>
+      <dialog id="creditsDialog" class="updates-dialog credits-dialog" aria-labelledby="titleCreditsHeading">
+        <header class="updates-header">
+          <h2 id="titleCreditsHeading">Credits</h2>
+          <button class="intro-dialog-close" type="button" aria-label="Close credits"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </header>
+        <div class="credits-body">
+          <p class="credits-dedication">For my brother, Leenard, who inspired me to make this game.</p>
+          <p class="credits-wish">May you never stop wondering what lies beyond.</p>
+          <p>Created by Ralph Sayo</p>
+          <ul>
+            <li>Planet maps by <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener noreferrer">Solar System Scope / INOVE</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. The maps are unchanged. Odyssey adds lighting, clouds, night-light masking, and surface relief.</li>
+            <li>The Field Guide draws on <a href="https://science.nasa.gov/solar-system/" target="_blank" rel="noopener noreferrer">NASA</a> for science references and imagery. Individual source and image credits appear in the guide.</li>
+            <li>Surface sounds by <a href="https://opengameart.org/content/fantozzis-footsteps-grasssand-stone" target="_blank" rel="noopener noreferrer">Fantozzi</a> and <a href="https://opengameart.org/content/water-splash-and-sand-footsteps" target="_blank" rel="noopener noreferrer">Peludo</a>, released under CC0.</li>
+          </ul>
+        </div>
       </dialog>
       <header class="topbar">
         <div class="brand" aria-label="Odyssey">
@@ -57,10 +91,11 @@
       </header>
 
       <aside class="destination-panel panel" aria-label="Destinations">
-        <div class="panel-kicker">DESTINATIONS <span id="discoveryCount">0 / 11 SCANNED</span></div>
-        <button id="destinationsClose" class="panel-close" type="button" aria-label="Close destinations"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        <div class="panel-kicker header-with-close">
+          <div class="destination-heading"><span>DESTINATIONS</span><span id="discoveryCount">0 / 11 SCANNED</span></div>
+          <button id="destinationsClose" class="panel-close" type="button" aria-label="Close destinations"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </div>
         <nav id="planetList" class="planet-list" aria-label="Planets"></nav>
-        <button id="logPanelButton" class="log-panel-button" type="button">Captain's log</button>
         <button id="voyagePanelButton" class="log-panel-button voyage-panel-button" type="button">Voyages</button>
       </aside>
       <button id="destinationsToggle" class="panel-toggle destinations-toggle" type="button" aria-controls="planetList" aria-expanded="false" aria-label="Show destinations" hidden><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM5 12C-6 22 24 12 22 7q-.5-1-5 0"/></svg>Destinations</button>
@@ -69,7 +104,6 @@
 
       <div id="crosshair" class="crosshair" aria-hidden="true"><span></span><span></span><i></i></div>
       <div id="objectLabel" class="object-label" aria-live="polite"></div>
-      <div id="signalReadout" class="signal-readout" role="status" aria-live="off" hidden><span id="signalText"></span></div>
       <div id="scanFeedback" class="scan-feedback" hidden><strong id="scanTitle"></strong><p id="scanFact" role="status" hidden></p><span id="scanMeter" class="scan-meter" role="progressbar" aria-label="Scan progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="scanFill"></span></span></div>
       <div id="unlockCinematic" class="unlock-cinematic" role="status" aria-live="polite" hidden>
         <div class="unlock-bar unlock-bar-top" aria-hidden="true"></div>
@@ -78,7 +112,6 @@
         <div class="unlock-bar unlock-bar-bottom" aria-hidden="true"></div>
       </div>
 
-      <button id="guideToggle" class="panel-toggle guide-toggle" type="button" aria-controls="fieldGuide" aria-expanded="false" hidden>Field Guide</button>
       <aside id="fieldGuide" class="info-panel panel" aria-label="Selected destination">
         <button id="guideClose" class="panel-close" type="button" aria-label="Close planet info"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
         <div class="info-topline"><span id="planetType">TERRESTRIAL</span></div>
@@ -97,7 +130,6 @@
           <div id="autopilotStatus" class="autopilot-status" role="status" aria-live="polite">Manual flight</div>
           <button id="discoveryToggle" class="discovery-toggle" type="button" aria-controls="discoveryPanel" aria-expanded="false">More facts</button>
           <section id="discoveryPanel" class="discovery-panel" aria-labelledby="discoveryHeading" hidden>
-
             <h3 id="discoveryHeading">Earth facts</h3>
             <p id="discoveryLead"></p>
             <div id="discoveryStats" class="discovery-stats"></div>
@@ -152,9 +184,9 @@
       </section>
       <div id="photoFeedback" class="photo-feedback" role="status" aria-live="polite" hidden></div>
 
-      <div id="helpOverlay" class="help-overlay" hidden><div class="help-card" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><button id="closeHelp" class="help-close" type="button" aria-label="Close controls"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div class="manual-intro"><h2 id="helpTitle">Controls</h2><p>During manual flight or after an autopilot arrival, choose Walk inside beside the camera views, or press I. The ship stops and holds position while you explore. Use WASD to walk and mouse dragging or arrow keys to look. Walk through the open doorway to explore the cockpit. Press E near the pilot seat to take flight controls, or Escape to return to your flight view.</p><p>After landing on a planet or the Moon, use WASD to walk, drag with the mouse to look, J or Space to jump, press Space again in the air for one suit boost, Shift to run, and C to switch camera views. Follow the trail to the local landmark and hold R near its survey flag to scan it. In water, swim normally with your head up, or hold Shift while moving for a faster face-down stroke. Running and fast swimming share stamina; walk, swim normally or rest to recover. Space and J do not jump while swimming. On Earth, press M or choose Map to see your position and explored ground. You can walk, run, and jump with the map open; it follows you until you pan, and the recenter control resumes following. Coordinate editing stops movement, while Settings pauses play. Return to your parked ship and press E to board, then take off.</p></div><div class="help-grid"><div><span class="manual-keys"><kbd>W</kbd><kbd>S</kbd></span><span>Fly forward and back</span></div><div><span class="manual-keys"><kbd>A</kbd><kbd>D</kbd></span><span>Steer; reversed while backing up</span></div><div><span class="manual-keys"><kbd>Q</kbd><kbd>E</kbd></span><span>Pitch nose up and down</span></div><div><span class="manual-keys"><kbd>SHIFT</kbd><kbd>W</kbd></span><span>Boost forward</span></div><div><span class="manual-keys"><kbd>←</kbd><kbd>→</kbd></span><span>Alternate turn keys</span></div><div><span class="manual-keys"><kbd>C</kbd></span><span>Switch camera view</span></div><div><span class="manual-keys"><kbd>F</kbd></span><span>Aim the + at an object to show or close info</span></div><div><span class="manual-keys"><kbd>R</kbd></span><span>Hold while aiming nearby to scan an object</span></div><div><span class="manual-keys"><kbd>P</kbd></span><span>Autopilot to selected destination</span></div><div><span class="manual-keys"><kbd>L</kbd></span><span>Open captain's log</span></div><div><span class="manual-keys"><kbd>T</kbd></span><span>Take a photo for the gallery</span></div><div><span class="manual-keys"><kbd>ESC</kbd></span><span>Close this guide</span></div></div><p class="scale-note">In Discovery, follow the unidentified signal's bearing and pulse to find an object to scan. In Exploration, try a Voyage from the Destinations panel. Planet sizes and distances are compressed for navigation.</p></div></div>
-      <div id="logOverlay" class="help-overlay" hidden><section class="log-card" role="dialog" aria-modal="true" aria-labelledby="logTitle"><button id="closeLog" class="help-close" type="button" aria-label="Close captain's log"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div class="log-heading"><div><h2 id="logTitle">Captain's log</h2><p id="logSummary"></p></div><span id="logCount" class="log-count"></span></div><div class="log-tabs" role="tablist" aria-label="Captain's log sections"><button id="logTab" type="button" role="tab" aria-selected="true" aria-controls="logEntries">Flight log</button><button id="photosTab" type="button" role="tab" aria-selected="false" aria-controls="photoEntries">Photo gallery</button></div><div id="logEntries" class="log-entries" role="tabpanel" aria-labelledby="logTab"></div><div id="photoEntries" class="photo-entries" role="tabpanel" aria-labelledby="photosTab" hidden></div></section></div>
-      <div id="photoViewer" class="photo-viewer" hidden><section class="photo-viewer-card" role="dialog" aria-modal="true" aria-labelledby="photoViewerTitle"><button id="closePhotoViewer" class="help-close" type="button" aria-label="Close photo"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div class="photo-viewer-heading"><strong id="photoViewerTitle"></strong><span id="photoViewerDate"></span></div><img id="photoViewerImage" alt="Saved space photograph" /><a id="photoViewerDownload" download>Download</a></section></div>
+      <div id="helpOverlay" class="help-overlay" hidden><div class="help-card" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><button id="closeHelp" class="help-close" type="button" aria-label="Close controls"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div class="manual-intro"><h2 id="helpTitle">Controls</h2><p>During manual flight or after an autopilot arrival, choose Walk inside beside the camera views, or press I. The ship stops and holds position while you explore. Use WASD to walk and mouse dragging or arrow keys to look. Walk through the open doorway to explore the cockpit. Press E near the pilot seat to take flight controls, or Escape to return to your flight view.</p><p>After landing on a planet or the Moon, use WASD to walk, drag with the mouse to look, J or Space to jump, press Space again in the air for one suit boost, Shift to run, and C to switch camera views. Follow the trail to the local landmark and hold R near its survey flag to scan it. In water, swim normally with your head up, or hold Shift while moving for a faster face-down stroke. Running and fast swimming share stamina; walk, swim normally or rest to recover. Space and J do not jump while swimming. On Earth, press M or choose Map to see your position and explored ground. You can walk, run, and jump with the map open; it follows you until you pan, and the recenter control resumes following. Coordinate editing stops movement, while Settings pauses play. Return to your parked ship and press E to board, then take off.</p></div><div class="help-grid"><div><span class="manual-keys"><kbd>W</kbd><kbd>S</kbd></span><span>Fly forward and back</span></div><div><span class="manual-keys"><kbd>A</kbd><kbd>D</kbd></span><span>Steer; reversed while backing up</span></div><div><span class="manual-keys"><kbd>Q</kbd><kbd>E</kbd></span><span>Pitch nose up and down</span></div><div><span class="manual-keys"><kbd>SHIFT</kbd><kbd>W</kbd></span><span>Boost forward</span></div><div><span class="manual-keys"><kbd>←</kbd><kbd>→</kbd></span><span>Alternate turn keys</span></div><div><span class="manual-keys"><kbd>C</kbd></span><span>Switch camera view</span></div><div><span class="manual-keys"><kbd>F</kbd></span><span>Aim the + at an object to show or close info</span></div><div><span class="manual-keys"><kbd>R</kbd></span><span>Hold while aiming nearby to scan an object</span></div><div><span class="manual-keys"><kbd>P</kbd></span><span>Autopilot to selected destination</span></div><div><span class="manual-keys"><kbd>L</kbd></span><span>Open captain's log</span></div><div><span class="manual-keys"><kbd>T</kbd></span><span>Take a photo for the gallery</span></div><div><span class="manual-keys"><kbd>ESC</kbd></span><span>Close this guide</span></div></div><p class="scale-note">In Discovery, listen for the signal pulse to find a nearby object to scan. In Exploration, try a Voyage from the Destinations panel. Planet sizes and distances are compressed for navigation.</p></div></div>
+      <div id="logOverlay" class="help-overlay" hidden><section class="log-card" role="dialog" aria-modal="true" aria-labelledby="logTitle"><div class="header-with-close"><div class="log-heading"><h2 id="logTitle">Captain's log</h2><span id="logCount" class="log-count" hidden></span></div><button id="closeLog" class="help-close" type="button" aria-label="Close captain's log"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="log-tabs" role="tablist" aria-label="Captain's log sections"><button id="logTab" type="button" role="tab" aria-selected="true" aria-controls="logEntries">Flight log</button><button id="photosTab" type="button" role="tab" aria-selected="false" aria-controls="photoEntries">Photo gallery</button></div><div id="logEntries" class="log-entries" role="tabpanel" aria-labelledby="logTab"></div><div id="photoEntries" class="photo-entries" role="tabpanel" aria-labelledby="photosTab" hidden></div></section></div>
+      <div id="photoViewer" class="photo-viewer" hidden><section class="photo-viewer-card" role="dialog" aria-modal="true" aria-labelledby="photoViewerTitle"><div class="header-with-close"><div class="photo-viewer-heading"><strong id="photoViewerTitle"></strong><span id="photoViewerDate"></span></div><button id="closePhotoViewer" class="help-close" type="button" aria-label="Close photo"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><img id="photoViewerImage" alt="Saved space photograph" /><a id="photoViewerDownload" download>Download</a></section></div>
       <div id="voyageOverlay" class="help-overlay" hidden><section class="voyage-card" role="dialog" aria-modal="true" aria-labelledby="voyageTitle"><button id="closeVoyages" class="help-close" type="button" aria-label="Close voyages"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><h2 id="voyageTitle">Voyages</h2><p class="voyage-intro">Fly a route manually or use autopilot. Leave a voyage at any time.</p><div id="voyageRoutes" class="voyage-routes"></div><div id="voyageProgress" class="voyage-progress" hidden><p id="voyageStatus"></p><div id="voyageStops" class="voyage-stops"></div><div class="voyage-actions"><button id="voyageNext" type="button">Fly to next stop</button><button id="voyageEnd" type="button">End voyage</button></div></div></section></div>
       <div id="settingsOverlay" class="help-overlay" hidden>
         <form id="settingsForm" class="help-card settings-card" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
@@ -166,28 +198,30 @@
           <label for="pilotNameInput">Your name</label>
           <input id="pilotNameInput" name="pilotName" maxlength="20" autocomplete="off" value="Leenard" />
           <label for="graphicsQuality">Graphics quality</label>
-          <select id="graphicsQuality" name="graphicsQuality" aria-describedby="graphicsQualityHint">
+          <div class="settings-select"><select id="graphicsQuality" name="graphicsQuality" aria-describedby="graphicsQualityHint">
             <option value="auto">Auto · adapts for smoother play</option>
             <option value="low">Low · soft / vintage</option>
             <option value="medium">Medium · balanced</option>
             <option value="high">High · sharpest</option>
-          </select>
+          </select></div>
           <p id="graphicsQualityHint" class="graphics-quality-hint"></p>
           <label class="setting-toggle" for="shadowsEnabledInput"><input id="shadowsEnabledInput" type="checkbox" aria-describedby="shadowsHint" /><span>Shadows</span></label>
           <p id="shadowsHint" class="graphics-quality-hint">Turn off for lighter graphics. Applies immediately and saves automatically.</p>
           <label id="soundToggleLabel" class="setting-toggle" for="soundEnabledInput"><input id="soundEnabledInput" type="checkbox" /><span>Music and sound</span></label>
           <label for="musicTrack">Soundtrack</label>
-          <div class="soundtrack-choice"><select id="musicTrack" name="musicTrack">
+          <div class="settings-select"><select id="musicTrack" name="musicTrack">
             <option value="playlist">Playlist · all tracks</option>
             <option value="odyssey">Odyssey · original</option>
             <option value="horizon">Event Horizon · cinematic</option>
             <option value="starlight">Starlight Drift · ambient</option>
-          </select><button id="nextMusicTrack" type="button">Next track</button></div>
-          <div id="musicNowPlaying" class="music-now-playing" aria-live="polite">Now playing: Odyssey</div>
+          </select></div>
+          <div class="soundtrack-status">
+            <div id="musicNowPlaying" class="music-now-playing" aria-live="polite">Now playing: Odyssey</div>
+            <button id="nextMusicTrack" type="button">Next track</button>
+          </div>
           <label for="musicVolume" class="volume-label">Music volume <output id="musicVolumeValue" for="musicVolume">100%</output></label>
           <input id="musicVolume" type="range" min="0" max="150" step="5" value="100" />
           <button class="travel-button" type="submit">Save</button>
-          <section class="settings-credits" aria-labelledby="creditsTitle"><h3 id="creditsTitle">Credits</h3><p>Planet maps by <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener noreferrer">Solar System Scope / INOVE</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. Texture files are unchanged; lighting, clouds, night-light masking, and surface relief are applied in the game.</p></section>
           <button id="settingsExitButton" class="settings-exit" type="button">Exit flight</button>
         </form>
       </div>
@@ -208,13 +242,12 @@
         <div class="surface-scan-feedback"><strong id="surfaceScanTitle"></strong><div id="surfaceScanMeter" class="surface-scan-meter" role="progressbar" aria-label="Survey scan progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><span id="surfaceScanFill"></span></div></div>
       </div>
       <div id="sceneCurtain" class="scene-curtain covered" aria-hidden="true"></div>
-      <div id="loadingScreen" class="loading-screen" aria-labelledby="loadingTitle">
+      <div id="loadingScreen" class="loading-screen">
         <div class="loading-copy">
           <div class="eclipse" aria-hidden="true">
             <canvas id="corona" width="768" height="768"></canvas>
             <div class="eclipse-shade"><i></i><i></i></div>
           </div>
-          <h2 id="loadingTitle" class="loading-title">Odyssey</h2>
           <progress id="loadingProgress" max="100" value="0" aria-label="Solar system loading progress"></progress>
           <p id="loadingStatus" role="status" aria-live="polite">Preparing your voyage…</p>
         </div>

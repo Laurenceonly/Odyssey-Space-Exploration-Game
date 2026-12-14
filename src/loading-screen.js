@@ -37,12 +37,13 @@ export function setLoadingProgress(value) {
 
 export function revealScene(screen,onComplete) {
   screen.classList.add('revealing');
-  // No delay before play. Fade over the first live frames.
+  // Fade the loader to black before revealing the rendered scene.
   if(matchMedia('(prefers-reduced-motion: reduce)').matches){screen.hidden=true;onComplete?.();return;}
   const done=()=>{
     screen.removeEventListener('transitionend',onTransition);
     window.clearTimeout(fallback);
-    if(screen.classList.contains('revealing'))screen.hidden=true;
+    if(!screen.classList.contains('revealing'))return;
+    screen.hidden=true;
     onComplete?.();
   };
   const onTransition=event=>{
