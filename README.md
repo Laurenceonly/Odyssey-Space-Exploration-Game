@@ -10,7 +10,7 @@ Odyssey is a 3D browser game where you pilot a spacecraft, explore landing sites
 
 **[Play Odyssey](https://odyssey-explorer-psi.vercel.app/)** · Desktop or laptop with a keyboard and mouse
 
-![Odyssey’s title screen with Earth at night, the Moon, and the Sun](docs/images/odyssey-title-screen.png)
+![Odyssey’s title screen with the Start flight menu beside a view of Earth](docs/images/odyssey-title-screen.png)
 
 ## Life aboard Odyssey
 
