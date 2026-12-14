@@ -66,3 +66,7 @@ export function getVisitSite(id) { const data=Object.hasOwn(visitSites,id)?visit
 export function canStartVisit({site,locked,intro,autopilot,distance,parkedId,manualReady,maxDistance=25}) {
   return Boolean(site&&!locked&&!intro&&!autopilot&&Number.isFinite(distance)&&distance>=0&&distance<=maxDistance&&(parkedId===site.id||manualReady));
 }
+
+export function landingSite(id) {
+  return ['earth', 'moon', 'mars'].includes(id) ? getVisitSite(id) : null;
+}

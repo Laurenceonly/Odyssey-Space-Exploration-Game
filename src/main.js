@@ -18,7 +18,7 @@ import { createAtmosphere } from './atmosphere.js';
 import { applyPlanetSurface, applyEarthNightLights, applyRingShadow, loadPlanetTexture, waitForPlanetTextures } from './planet-materials.js';
 import { landmarks, surfaceLandmarkAt } from './landmarks.js';
 import { createEarthSurface } from './earth-surface.js';
-import { getVisitSite, canStartVisit } from './visit-sites.js';
+import { getVisitSite, landingSite, canStartVisit } from './visit-sites.js';
 import { flightScale } from './flight-scale.js';
 import { followChaseCamera } from './camera-follow.js';
 import { previewRegion, previewDistance } from './preview-framing.js';
@@ -41,7 +41,7 @@ renderer.toneMappingExposure = 1.12;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000104);
-const camera = new THREE.PerspectiveCamera(67, 1, 0.1, 5000);
+const camera = new THREE.PerspectiveCamera(67, 1, flightScale.near, 5000);
 camera.rotation.order = 'YXZ';
 const clock = new THREE.Clock();
 const frameRateMeter=createFrameRateMeter();
@@ -122,6 +122,7 @@ let impactFeedbackUntil=0;
 let impactFeedbackText='';
 let boostAmount = 0;
 let idleMotion = 0;
+const flightViews = ['chase', 'first-person'];
 let cameraMode = 'chase';
 const cameraShipAnchor=new THREE.Vector3();
 const cameraShipShift=new THREE.Vector3();
@@ -131,6 +132,7 @@ let previewOrbitAngle = 0;
 let previewOrbitTargetAngle = 0;
 let arrivalPreview = false;
 let parkedTarget = null;
+let pendingArrival = null;
 const parkedOffset = new THREE.Vector3();
 let cameraTransition = null;
 let launchTransition = null;
@@ -138,9 +140,7 @@ let introActive = true;
 let introDive = false;
 let introHideTimer = null;
 let returningToIntro = false;
-let discoveryLaunchPending = false;
-let discoveryDrift = false;
-const discoveryStartPosition = new THREE.Vector3(0,90,1500);
+let launchPending = false;
 const titleLayer=1;
 const titleCamera=new THREE.PerspectiveCamera(52,1,.1,5000);
 const titleRadial=new THREE.Vector3();
@@ -156,7 +156,6 @@ const reticlePosition = new THREE.Vector2();
 const keys = new Set();
 const bodies = [];
 const asteroidObstacles = [];
-const scannedBodies = new Set();
 let captainLog = [];
 let pendingLogSnapshots = [];
 let photos = [];
@@ -170,7 +169,7 @@ const maxCaptainLogEntries = 250;
 const clickableMeshes = [];
 const planetSurfaces = new Map();
 let selectedId = 'earth';
-let gameMode = 'discovery';
+const gameMode = 'exploration';
 let yaw = 0;
 let pitch = 0;
 let targetYaw = 0;
@@ -190,10 +189,6 @@ let lastFlightSave = 0;
 let scanTargetId = null;
 let scanSeconds = 0;
 let scanResultUntil = 0;
-let unlockCinematicActive = false;
-let unlockCinematicTimer = null;
-let unlockHideTimer = null;
-let unlockLens = 0;
 let shipName = 'Odyssey';
 let pilotName = 'Leenard';
 let exitFromSettings = false;
@@ -218,12 +213,6 @@ const moonData = {id:'moon',name:'Moon',index:'03A',seed:9,symbol:'☾',type:'EA
 const sunData={id:'sun',name:'Sun',index:'00',symbol:'☼',type:'YELLOW DWARF STAR',distance:'0 AU',diameter:'1.4 million km',description:'The star at the center of our solar system, powered by nuclear fusion.',radius:sunRadius,color:'#ffae45',base:[255,171,72],style:'sun'};
 const cometData={id:'comet',name:'Comet',index:'C1',seed:41,symbol:'☄',type:'ICY VISITOR',distance:'Changing',diameter:'Simulated nucleus',description:'An icy visitor sweeps through the planetary region, trailing dust and blue ionized gas. Its coma and tails brighten near the Sun.',radius:3.8,color:'#b7c4c4',base:[83,91,92],style:'rock',gradient:'radial-gradient(circle at 27% 24%,#aeb9b9,#626d70 60%,#252c30 95%)'};
 const destinations=[sunData,...planets.slice(0,3),moonData,...planets.slice(3),cometData];
-const voyages=[
-  {id:'inner',name:'Inner Worlds',stops:['mercury','venus','earth','moon','mars']},
-  {id:'giants',name:'Giant Planets',stops:['jupiter','saturn','uranus','neptune']},
-  {id:'outer',name:'Outer Dark',stops:['saturn','uranus','neptune']},
-];
-let voyageState=null;
 let moonBody;
 
 
@@ -246,30 +235,34 @@ let earthApproachDistance=0;
 const menuHeldKeys=new Set();
 let settingsReturnFocus=null;
 function blockingModalOpen(){
-  return ['helpOverlay','logOverlay','voyageOverlay','settingsOverlay','exitOverlay','photoViewer'].some(id=>!document.getElementById(id).hidden);
+  return ['helpOverlay','logOverlay','settingsOverlay','exitOverlay','photoViewer'].some(id=>!document.getElementById(id).hidden);
 }
 function modalOpen(){return earthMap.active||blockingModalOpen();}
 function canEnterCabin() {
   return !cabinActive && !introActive && !introDive && !returningToIntro &&
-    !autopilotTarget && (!previewTarget || arrivalPreview) && !surfaceEntryPending && !earthSurface?.active && !modalOpen() &&
+    (!previewTarget || arrivalPreview) && !surfaceEntryPending && !earthSurface?.active && !modalOpen() &&
     (!parkedTarget || shipPosition.distanceTo(parkedTarget.group.position) > parkedTarget.data.radius + flightScale.clearance);
 }
 function updateCabinUI() {
   document.getElementById('enterCabin').hidden = !canEnterCabin();
   if (!cabinActive) return;
   const status = document.getElementById('cabinStatus');
-  const text = parkedTarget ? 'Parked near ' + parkedTarget.data.name : 'Holding position in space';
+  const text = autopilotTarget ? 'Autopilot to ' + autopilotTarget.data.name :
+    parkedTarget ? 'Parked near ' + parkedTarget.data.name : 'Holding position in space';
   if (status.textContent !== text) status.textContent = text;
-  const control=shipCabin.pointedControl;
-  canvas.classList.toggle('over-control',Boolean(control));
-  document.getElementById('cabinRoom').textContent = shipCabin.inCockpit ? 'Cockpit' : 'Cabin';
+  document.getElementById('cabinHud').classList.toggle('sleeping',shipCabin.sleeping);
+  const room=document.getElementById('cabinRoom');
+  if(room.textContent!==shipCabin.roomName)room.textContent=shipCabin.roomName;
 }
 function openShipCabin() {
   if (!canEnterCabin()) return;
-  if (!shipCabin) shipCabin = createShipCabin({ keys, onControl:activateCabinControl });
-  endUnlockCinematic(true);
+  if (!shipCabin) shipCabin = createShipCabin({ keys, onControl:activateCabinControl, onStep:shipAudio.cabinStep, reducedMotion });
   for(const code of keys)menuHeldKeys.add(code);
-  keys.clear(); resetMouseLook(); velocity.set(0, 0, 0); boostAmount = 0; discoveryDrift = false;
+  keys.clear(); resetMouseLook();
+  if (!autopilotTarget) {
+    velocity.set(0, 0, 0);
+    boostAmount = 0;
+  }
   previewTarget = null; arrivalPreview = false; cameraTransition = null;
   previewOrbitAngle = previewOrbitTargetAngle = 0;
   document.getElementById('returnToShip').hidden = true;
@@ -279,6 +272,8 @@ function openShipCabin() {
   app.classList.remove('destination-preview'); app.classList.add('cabin-mode');
   document.getElementById('cabinHud').hidden = false;
   document.getElementById('leaveCabin').hidden = false;
+  document.getElementById('cabinLight').hidden = false;
+  applyCabinLight();
   document.getElementById('fieldGuide').inert = true;
   document.querySelector('.destination-panel').inert = true;
   document.querySelectorAll('.panel-toggle, .camera-switch').forEach(control => control.inert = true);
@@ -300,16 +295,27 @@ function activateCabinControl(action) {
   else if(action==='next-track'){const id=shipAudio.nextTrack();photoFeedback('Soundtrack · '+musicTracks.find(track=>track.id===id).name.split(' · ')[0]);}
   else if(action==='volume-down'||action==='volume-up'){const volume=shipAudio.setMusicVolume(shipAudio.getMusicVolume()+(action==='volume-up'?10:-10));photoFeedback('Music volume · '+volume+'%');}
   else if(action==='settings')openSettings();
-  else if(action==='take-controls')closeShipCabin();
+  else if(action==='take-controls')takeSeat();
   else if(action==='camera-first'||action==='camera-chase'){closeShipCabin();setCameraMode(action==='camera-first'?'first-person':'chase');}
+}
+function takeSeat() {
+  closeShipCabin();
+  setCameraMode('first-person');
 }
 function closeShipCabin() {
   if (!cabinActive) return;
   cabinActive = false;
+  if(pendingArrival){
+    selectPlanet(pendingArrival);
+    pendingArrival=null;
+    showGuide();
+  }
+  if(!reducedMotion.matches)document.getElementById('sceneCurtain').animate([{opacity:.96},{opacity:0}],{duration:330,easing:'ease-out'});
   for(const code of keys)menuHeldKeys.add(code);
-  keys.clear(); resetMouseLook(); canvas.classList.remove('over-control');
+  keys.clear(); resetMouseLook();
   document.getElementById('cabinHud').hidden = true;
   document.getElementById('leaveCabin').hidden = true;
+  document.getElementById('cabinLight').hidden = true;
   document.getElementById('app').classList.remove('cabin-mode');
   document.querySelector('.destination-panel').inert = document.getElementById('app').classList.contains('destinations-hidden');
   document.querySelectorAll('.panel-toggle, .camera-switch').forEach(control => control.inert = false);
@@ -318,10 +324,10 @@ function closeShipCabin() {
   cameraTransition = null; cameraAnchorReady = false; updateCamera(0, true);
   updateCabinUI(); saveFlightState(); canvas.focus({ preventScroll: true });
 }
-function visitApproachLimit(body){return body.data.id==='saturn'?Math.max(25,body.data.radius*1.7):Math.max(25,body.data.radius*.6);}
+function visitApproachLimit(body){return Math.max(25,body.data.radius*.6);}
 function canVisitDestination(id=selectedId) {
-  const body=bodies.find(body=>body.data.id===id),site=getVisitSite(id);
-  return canStartVisit({site,locked:isWorldLocked(id),intro:introActive||introDive||returningToIntro,
+  const body=bodies.find(body=>body.data.id===id),site=landingSite(id);
+  return canStartVisit({site,locked:false,intro:introActive||introDive||returningToIntro,
     autopilot:Boolean(autopilotTarget),distance:body?shipPosition.distanceTo(body.group.position)-body.data.radius:Infinity,
     maxDistance:body?visitApproachLimit(body):25,parkedId:parkedTarget?.data.id,
     manualReady:(visitApproaches.get(id)||0)>=4||(id==='earth'&&earthApproachReady)});
@@ -336,10 +342,9 @@ function readObservations(){
 }
 function openLandingSite(resume=null) {
   if(!resume?.worldId)resume=null;
-  const site=getVisitSite(resume?.worldId??selectedId);
+  const site=landingSite(resume?.worldId??selectedId);
   if(!site||cabinActive||introActive||introDive||surfaceEntryPending||earthSurface?.active||modalOpen()||(!resume&&!canVisitDestination()))return;
-  keys.clear();resetMouseLook();velocity.set(0,0,0);boostAmount=0;discoveryDrift=false;
-  endUnlockCinematic(true);saveFlightState();
+  keys.clear();resetMouseLook();velocity.set(0,0,0);boostAmount=0;saveFlightState();
   surfaceEntryPending=true;
   shipAudio.loadSurfaceSamples();
   const curtain=document.getElementById('sceneCurtain');curtain.classList.add('covered');
@@ -364,7 +369,7 @@ function openLandingSite(resume=null) {
           document.querySelector('.destination-panel').inert=document.querySelector('#app').classList.contains('destinations-hidden');
           setGuideHidden(guideHidden);
           if(departed){
-            exitPreview();autopilotMessage=site.name+' departure complete · manual flight';updateAutopilotUI();
+            parkedTarget=null;exitPreview();autopilotMessage=site.name+' departure complete · manual flight';updateAutopilotUI();
             requestAnimationFrame(()=>requestAnimationFrame(()=>curtain.classList.remove('covered')));
           }
           document.querySelectorAll('[data-camera]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.camera===cameraMode)));
@@ -381,19 +386,44 @@ function openLandingSite(resume=null) {
   },reducedMotion.matches?80:250);
 }
 function updateLandingUI() {
-  const site=getVisitSite(selectedId),button=document.getElementById('landingSiteButton'),copy=document.getElementById('visitDescription');
+  const site=landingSite(selectedId),button=document.getElementById('landingSiteButton'),copy=document.getElementById('visitDescription');
   const available=Boolean(site)&&canVisitDestination();
+  document.getElementById('autopilotButton').hidden=selectedId==='sun'||available;
   button.hidden=!available;copy.hidden=!available;
   if(!available)return;
   button.textContent='Land on '+site.name;
-  copy.textContent=site.title+' · '+(site.kind==='imagined'?'Imagined landscape. ':site.id==='venus'?'Fictional shielding required. ':'')+'Ready to explore.';
+  copy.textContent=site.title+' · Ready to explore.';
+}
+const cabinLights = [
+  { name:'Bright', value:1 },
+  { name:'Soft', value:.52 },
+  { name:'Night', value:.14 },
+];
+let cabinLightIndex=1;
+function applyCabinLight(){
+  const button=document.getElementById('cabinLight');
+  const level=cabinLights[cabinLightIndex];
+  shipCabin.setBrightness(level.value);
+  button.style.setProperty('--brightness',String(.35+level.value*.65));
+  button.title='Cabin lighting · '+level.name;
+  button.setAttribute('aria-label',button.title);
 }
 function setupLandingControls() {
+  try{
+    const saved=localStorage.getItem('odyssey-cabin-lights');
+    const index=cabinLights.findIndex(level=>level.name===saved);
+    if(index>=0)cabinLightIndex=index;
+  }catch{}
+  document.getElementById('cabinLight').addEventListener('click',()=>{
+    cabinLightIndex=(cabinLightIndex+1)%cabinLights.length;
+    applyCabinLight();
+    try{localStorage.setItem('odyssey-cabin-lights',cabinLights[cabinLightIndex].name);}catch{}
+  });
   document.getElementById('enterCabin').addEventListener('click', openShipCabin);
   document.getElementById('leaveCabin').addEventListener('click', closeShipCabin);
   document.querySelector('#landingSiteButton').addEventListener('click',openLandingSite);
   const overlayObserver=new MutationObserver(()=>{if(blockingModalOpen()){earthMap.close(false);keys.clear();}});
-  for(const id of ['helpOverlay','logOverlay','voyageOverlay','settingsOverlay','exitOverlay','photoViewer'])
+  for(const id of ['helpOverlay','logOverlay','settingsOverlay','exitOverlay','photoViewer'])
     overlayObserver.observe(document.getElementById(id),{attributes:true,attributeFilter:['hidden']});
 }
 
@@ -548,11 +578,17 @@ function earthCloudTexture() {
 }
 
 function makeGlow(color, size, opacity) {
-  const c=document.createElement('canvas');c.width=c.height=128;
+  const c=document.createElement('canvas');
+  c.width=c.height=size>=90?512:128;
   const cx=c.getContext('2d');
+  cx.scale(c.width/128,c.height/128);
   const g=cx.createRadialGradient(64,64,6,64,64,64);
   g.addColorStop(0,`rgba(${color},${opacity})`);
   g.addColorStop(.25,`rgba(${color},${opacity*.42})`);
+  if(size>=90){
+    g.addColorStop(.62,`rgba(${color},${opacity*.085})`);
+    g.addColorStop(.85,`rgba(${color},${opacity*.01})`);
+  }
   g.addColorStop(1,`rgba(${color},0)`);
   cx.fillStyle=g;cx.fillRect(0,0,128,128);
   const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
@@ -673,139 +709,112 @@ function updateSaturnRings(elapsed,dt) {
   saturnShardMesh.instanceMatrix.needsUpdate=true;
 }
 
-function fuselageGeometry() {
-  const sections=[[-3.2,.035,.045],[-2.25,.34,.19],[-.9,.62,.34],[.3,.74,.42],[1.45,.61,.34],[2.05,.42,.25]];
-  const sides=10;
-  const positions=[];
-  const indices=[];
-  for(const [z,width,height] of sections)for(let side=0;side<sides;side++){
-    const angle=side/sides*Math.PI*2;
-    positions.push(Math.cos(angle)*width,Math.sin(angle)*height,z);
+// Each cross section specifies depth, half-width, keel and roof height.
+function hullShell(sections) {
+  const vertices = [];
+  const faces = [];
+  for (const [z,w,bottom,top] of sections) {
+    const bevel = (top-bottom)*.28;
+    vertices.push(-w*.62,top,z, -w,top-bevel,z, -w,bottom+bevel,z, -w*.7,bottom,z,
+      w*.7,bottom,z, w,bottom+bevel,z, w,top-bevel,z, w*.62,top,z);
   }
-  for(let row=0;row<sections.length-1;row++)for(let side=0;side<sides;side++){
-    const a=row*sides+side,b=row*sides+(side+1)%sides;
-    const c=(row+1)*sides+side,d=(row+1)*sides+(side+1)%sides;
-    indices.push(a,b,c,b,d,c);
+  const end=(sections.length-1)*8;
+  for(let i=0;i<end;i++){
+    const j=i%8===7 ? i-7 : i+1;
+    faces.push(i,j,i+8, j,j+8,i+8);
   }
-  for(let side=1;side<sides-1;side++){
-    indices.push(0,side+1,side);
-    const base=(sections.length-1)*sides;
-    indices.push(base,base+side,base+side+1);
-  }
+  for(let i=1;i<7;i++)faces.push(0,i+1,i,end,end+i,end+i+1);
   const geometry=new THREE.BufferGeometry();
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  geometry.setIndex(faces);
+  const shell=geometry.toNonIndexed();
+  shell.computeVertexNormals();
+  return shell;
 }
 
 function wingGeometry(side) {
-  const outline=[[.48,-.86],[2.8,.72],[2.53,1.35],[.52,1.65]];
-  const positions=[];
-  for(const y of [-.04,-.18])for(const [x,z] of outline)positions.push(side*x,y,z);
-  const indices=[0,1,2,0,2,3,4,6,5,4,7,6];
-  for(let i=0;i<4;i++){
-    const j=(i+1)%4;
-    indices.push(i,j,4+i,j,4+j,4+i);
-  }
-  const geometry=new THREE.BufferGeometry();
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-function deckPanel(points,y) {
-  const geometry=new THREE.BufferGeometry();
-  const positions=[];
-  points.forEach(([x,z])=>positions.push(x,y,z));
-  const indices=[];
-  for(let i=1;i<points.length-1;i++)indices.push(0,i,i+1);
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
+  const plan = new THREE.Shape();
+  plan.moveTo(.42,-1.54);
+  plan.bezierCurveTo(.84,-.7,1.8,.02,2.79,.8);
+  plan.lineTo(2.65,1.24);
+  plan.lineTo(1.13,1.4);
+  plan.lineTo(.52,1.89);
+  plan.closePath();
+  const wing = new THREE.ExtrudeGeometry(plan, {
+    depth:.09, bevelThickness:.035, bevelSize:.034, bevelSegments:3
+  });
+  wing.rotateX(Math.PI/2);
+  wing.scale(side,1,1);
+  return wing;
 }
 
 function createShip() {
-  const hull = new THREE.MeshStandardMaterial({color:0x8199a1,metalness:.62,roughness:.31,side:THREE.DoubleSide});
-  const wingMaterial = new THREE.MeshStandardMaterial({color:0x294a58,metalness:.55,roughness:.39,side:THREE.DoubleSide});
-  const deckMaterial = new THREE.MeshStandardMaterial({color:0x597984,metalness:.57,roughness:.35,side:THREE.DoubleSide});
-  const darkMetal = new THREE.MeshStandardMaterial({color:0x183342,metalness:.5,roughness:.45});
-  const glass = new THREE.MeshStandardMaterial({color:0x10384f,metalness:.58,roughness:.17,emissive:0x0a344a,emissiveIntensity:.4});
-  const engineMaterial = new THREE.MeshBasicMaterial({color:0x6ddbd7});
-  const accentMaterial = new THREE.MeshStandardMaterial({color:0xd9ddd1,metalness:.48,roughness:.4,side:THREE.DoubleSide});
+  const white = new THREE.MeshStandardMaterial({
+    color:0xffffff, emissive:0x595959, metalness:.08, roughness:.52, side:THREE.DoubleSide
+  });
+  const graphite = new THREE.MeshStandardMaterial({
+    color:0x20242b, metalness:.38, roughness:.52, side:THREE.DoubleSide
+  });
+  const glass = new THREE.MeshStandardMaterial({
+    color:0x464646, emissive:0x272727, metalness:.32, roughness:.22
+  });
+  const exhaustLight = new THREE.MeshBasicMaterial({color:0xc7eaff});
   shipMesh = new THREE.Group();
   shipMesh.rotation.order='YXZ';
-  shipMesh.add(new THREE.Mesh(fuselageGeometry(),hull));
-  const canopy = new THREE.Mesh(new THREE.SphereGeometry(.54,18,12),glass);
-  canopy.scale.set(1,.49,1.47);canopy.position.set(0,.39,-.63);shipMesh.add(canopy);
-  const canopyBase=new THREE.Mesh(new THREE.BoxGeometry(1.06,.08,1.65),darkMetal);
-  canopyBase.position.set(0,.36,-.62);shipMesh.add(canopyBase);
-  const cockpitFrame=new THREE.Mesh(new THREE.TorusGeometry(.43,.022,6,28,Math.PI),darkMetal);
-  cockpitFrame.rotation.x=Math.PI/2;cockpitFrame.position.set(0,.61,-.65);shipMesh.add(cockpitFrame);
+  function part(geometry, material, x, y, z) {
+    const mesh=new THREE.Mesh(geometry,material);
+    mesh.position.set(x,y,z);
+    shipMesh.add(mesh);
+    return mesh;
+  }
+  const alloy = new THREE.MeshStandardMaterial({color:0x777b80,metalness:.58,roughness:.42,emissive:0x242529});
+  const copper = new THREE.MeshStandardMaterial({color:0xac622c,roughness:.48,emissive:0x50240b});
+  part(hullShell([[-3.28,.09,-.05,.035],[-2.52,.35,-.16,.14],[-1.02,.68,-.31,.29],
+    [.5,.84,-.38,.31],[1.45,.59,-.28,.18],[1.91,.32,-.16,.05]]),white,0,0,0);
+  part(hullShell([[-2.47,.23,.1,.16],[-1.48,.45,.17,.43],[-.95,.48,.22,.46],
+    [-.52,.39,.24,.33]]),glass,0,0,0);
+  part(hullShell([[-1.04,.44,.24,.47],[-.34,.46,.27,.42],[1.38,.26,.16,.2]]),white,0,0,0);
+  const driveShell=hullShell([[-1.3,.07,-.1,.09],[-.28,.34,-.23,.31],[1.23,.425,-.25,.29],[1.77,.405,-.2,.18]]);
+  const driveCore=hullShell([[1.71,.386,-.18,.16],[2.04,.375,-.164,.122],[2.18,.35,-.14,.095]]);
+  const rim=hullShell([[1.86,.393,-.185,.15],[1.94,.39,-.18,.14]]);
   for(const side of [-1,1]) {
-    shipMesh.add(new THREE.Mesh(wingGeometry(side),wingMaterial));
-    shipMesh.add(new THREE.Mesh(deckPanel([[side*.72,-.49],[side*2.21,.47],[side*2.16,.78],[side*.7,.7]],-.025),deckMaterial));
-    shipMesh.add(new THREE.Mesh(deckPanel([[side*.85,.83],[side*2.22,.91],[side*2.06,1.06],[side*.8,1.02]],-.02),darkMetal));
-    shipMesh.add(new THREE.Mesh(deckPanel([[side*1.7,.35],[side*2.48,.83],[side*2.36,1.01],[side*1.62,.55]],-.012),accentMaterial));
-    const wingMark=new THREE.Mesh(new THREE.BoxGeometry(.38,.018,.055),new THREE.MeshBasicMaterial({color:0x80e6e2}));
-    wingMark.position.set(side*1.56,.005,.68);wingMark.rotation.y=side*.62;shipMesh.add(wingMark);
-    const leadingEdge=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(side*.48,-.015,-.86),new THREE.Vector3(side*2.8,-.015,.72)]),new THREE.LineBasicMaterial({color:0x8cb7bd,transparent:true,opacity:.75}));
-    shipMesh.add(leadingEdge);
-    const finGeometry=new THREE.BufferGeometry();
-    finGeometry.setAttribute('position',new THREE.Float32BufferAttribute([side*.51,.22,.7,side*.51,1.12,1.55,side*.51,.22,1.73],3));
-    finGeometry.computeVertexNormals();
-    shipMesh.add(new THREE.Mesh(finGeometry,wingMaterial));
-    const engine=new THREE.Mesh(new THREE.CylinderGeometry(.23,.27,.92,16),darkMetal);
-    engine.rotation.x=Math.PI/2;engine.position.set(side*.45,-.1,1.7);shipMesh.add(engine);
-    const nacelle=new THREE.Mesh(new THREE.CylinderGeometry(.32,.34,1.12,16),deckMaterial);
-    nacelle.rotation.x=Math.PI/2;nacelle.position.set(side*.45,-.1,1.55);shipMesh.add(nacelle);
-    const engineCowl=new THREE.Mesh(new THREE.CylinderGeometry(.35,.31,.22,16),accentMaterial);
-    engineCowl.rotation.x=Math.PI/2;engineCowl.position.set(side*.45,-.1,1.17);shipMesh.add(engineCowl);
-    const intake=new THREE.Mesh(new THREE.TorusGeometry(.3,.035,8,24),darkMetal);
-    intake.position.set(side*.45,-.1,.99);shipMesh.add(intake);
-    const engineRing=new THREE.Mesh(new THREE.TorusGeometry(.23,.04,8,24),engineMaterial);
-    engineRing.position.set(side*.45,-.1,2.17);shipMesh.add(engineRing);
-    const exhaust=new THREE.Mesh(new THREE.CircleGeometry(.19,16),engineMaterial);
-    exhaust.position.set(side*.45,-.1,2.18);shipMesh.add(exhaust);
-    const engineGlow=makeGlow('106,245,237',1.25,.55);
-    engineGlow.position.set(side*.45,-.1,2.23);shipMesh.add(engineGlow);
+    part(wingGeometry(side),white,0,-.035,0);
+    const engineX=side*.86;
+    part(driveShell,white,engineX,0,0);
+    part(driveCore,graphite,engineX,0,0);
+    part(rim,alloy,engineX,0,0);
+    const flap=part(new THREE.BoxGeometry(1.36,.014,.118),graphite,side*1.93,-.002,1.14);
+    flap.rotation.y=side*.106;
+    const stripe=part(new THREE.BoxGeometry(.125,.014,.54),copper,side*2.4,-.002,.82);
+    stripe.rotation.y=side*.29;
+    const seam=part(new THREE.BoxGeometry(.018,.014,.83),graphite,side*2.21,-.002,.68);
+    seam.rotation.y=side*.29;
+    for(let i=0;i<6;i++){
+      const vent=part(new THREE.BoxGeometry(.32,.018,.049),graphite,engineX,.302-i*.0016,.52+i*.105);
+      vent.rotation.y=side*.12;
+    }
+    for(let i=-3;i<=3;i++){
+      part(new THREE.BoxGeometry(.076,.072,.018),exhaustLight,engineX+i*.086,-.025,2.184);
+    }
+    const engineGlow=makeGlow('119,196,255',1,.93);
+    engineGlow.position.set(engineX,-.025,2.24);
+    shipMesh.add(engineGlow);
     engineGlows.push(engineGlow);
-    const plume=new THREE.Mesh(
-      new THREE.ConeGeometry(.16,1.25,16,1,true),
-      new THREE.MeshBasicMaterial({color:0x64dfff,transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending})
-    );
+    const plume=part(new THREE.ConeGeometry(.13,1.1,16,1,true),
+      new THREE.MeshBasicMaterial({color:0x94daff,transparent:true,opacity:0,depthWrite:false,
+        side:THREE.DoubleSide,blending:THREE.AdditiveBlending}),engineX,-.025,2.74);
     plume.rotation.x=Math.PI/2;
-    plume.position.set(side*.45,-.1,2.8);
-    shipMesh.add(plume);
     boostPlumes.push(plume);
     const markerColor=side<0?0xff715e:0x8bf4cf;
-    const marker=new THREE.Mesh(new THREE.SphereGeometry(.085,12,8),new THREE.MeshBasicMaterial({color:markerColor}));
-    marker.position.set(side*2.67,.02,.92);shipMesh.add(marker);
-    const markerGlow=makeGlow(side<0?'255,92,74':'93,245,190',.9,.65);
+    const marker=new THREE.Mesh(new THREE.SphereGeometry(.037,12,8),new THREE.MeshBasicMaterial({color:markerColor}));
+    marker.position.set(side*2.74,-.06,.94);shipMesh.add(marker);
+    const markerGlow=makeGlow(side<0?'255,92,74':'93,245,190',.48,.45);
     markerGlow.position.copy(marker.position);shipMesh.add(markerGlow);
     const attitudeJet=makeGlow('180,225,235',.48,.5);
     attitudeJet.position.set(side*2.58,-.08,1.18);
     attitudeJet.material.opacity=0;
     shipMesh.add(attitudeJet);
     attitudeJets.push({sprite:attitudeJet,side});
-  }
-  const stripe=new THREE.Mesh(new THREE.BoxGeometry(.075,.03,1.5),new THREE.MeshBasicMaterial({color:0x8cf9ef}));
-  stripe.position.set(0,.38,.85);shipMesh.add(stripe);
-  for(const side of [-1,1]) {
-    const nosePanel=new THREE.Mesh(deckPanel([[side*.12,-2.34],[side*.27,-1.94],[side*.38,-1.14],[side*.24,-1.28]],.19),deckMaterial);
-    shipMesh.add(nosePanel);
-  }
-  // Light intensity and reach do not inherit the group’s visual scale.
-  const hullLight=new THREE.PointLight(0xa3e9e8,18*flightScale.ship**2,9*flightScale.ship,2);
-  hullLight.name='ship-hull-light';
-  hullLight.position.set(0,.95,-.55);shipMesh.add(hullLight);
-  for(const side of [-1,1]) {
-    const headlamp=new THREE.Mesh(new THREE.SphereGeometry(.1,12,8),new THREE.MeshBasicMaterial({color:0xe1fbf3}));
-    headlamp.position.set(side*.28,-.1,-2.48);shipMesh.add(headlamp);
-    const lampGlow=makeGlow('216,255,243',1.1,.6);
-    lampGlow.position.copy(headlamp.position);shipMesh.add(lampGlow);
   }
   shipMesh.scale.setScalar(flightScale.ship);
   scene.add(shipMesh);
@@ -1049,7 +1058,7 @@ function updateIdleShip(elapsed,dt) {
     const idlePitch=Math.sin(elapsed*.43+.7)*.006*idleMotion;
     shipMesh.rotation.z+=idleRoll;
     shipMesh.rotation.x+=idlePitch;
-    if(cameraMode==='first-person'&&!previewTarget){
+    if(cameraMode!=='chase'&&!previewTarget){
       camera.rotateZ(idleRoll*.4);
       camera.rotateX(idlePitch*.4);
     }
@@ -1314,55 +1323,18 @@ function updateIntroFlight() {
   shipMesh.visible=true;
 }
 
-function startGame(discoveryStart=false) {
-  if(!introActive||discoveryLaunchPending)return;
+function startGame() {
+  if(!introActive||launchPending)return;
   const overlay=document.querySelector('#introOverlay');
-  if(discoveryStart){
-    discoveryLaunchPending=true;
-    overlay.inert=true;
-    const curtain=document.querySelector('#sceneCurtain');
-    curtain.classList.add('covered');
-    introHideTimer=window.setTimeout(()=>{
-      introHideTimer=null;
-      shipPosition.copy(discoveryStartPosition);
-      yaw=targetYaw=0;
-      pitch=targetPitch=bank=0;
-      velocity.set(0,0,0);
-      boostAmount=0;
-      discoveryDrift=!reducedMotion.matches;
-      cameraMode='chase';
-      introActive=false;
-      discoveryLaunchPending=false;
-      introDive=false;
-      launchTransition=null;
-      cameraTransition=null;
-      keys.clear();
-      try{sessionStorage.setItem('odyssey-flight-active','yes');}catch{}
-      overlay.hidden=true;
-      canvas.tabIndex=0;
-      document.querySelector('#app').classList.remove('intro-mode','launching');
-      updateCamera(0,true);
-      saveFlightState();
-      shipAudio.start();
-      requestAnimationFrame(()=>requestAnimationFrame(()=>{
-        curtain.classList.remove('covered');
-        canvas.focus({preventScroll:true});
-      }));
-    },reducedMotion.matches?80:250);
-    return;
-  }
-  discoveryDrift=false;
   cameraTransition=null;
   cameraMode='chase';
   document.querySelector('#app').classList.add('camera-chase');
   document.querySelectorAll('[data-camera]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.camera==='chase')));
   shipPosition.copy(shipMesh.position);
-  // Read the displayed orientation in the flight controller's axis order.
-  // XYZ Euler components can turn a gentle intro tilt into a near-180° roll.
-  shipRotation.setFromQuaternion(shipMesh.quaternion,'YXZ');
-  yaw=targetYaw=shipRotation.y;
-  pitch=targetPitch=shipRotation.x;
-  bank=shipRotation.z;
+  // Keep the title heading, but start flight with level wings and nose.
+  yaw=targetYaw=shipMesh.rotation.y;
+  pitch=targetPitch=bank=0;
+  idleMotion=0;
   introDive=!reducedMotion.matches;
   if(introDive){
     camera.position.copy(titleCamera.position);
@@ -1400,7 +1372,6 @@ function returnToIntro() {
 
   flybyTracker.clear();
   suppressedFlybyWorlds.clear();
-  endUnlockCinematic(true);
   saveFlightState();
   returningToIntro=true;
   keys.clear();
@@ -1413,7 +1384,6 @@ function returnToIntro() {
     document.querySelector('#settingsOverlay').hidden=true;
     document.querySelector('#helpOverlay').hidden=true;
     document.querySelector('#logOverlay').hidden=true;
-    document.querySelector('#voyageOverlay').hidden=true;
     document.querySelector('#photoViewer').hidden=true;
     document.querySelector('#photoFeedback').hidden=true;
     photoPending=false;
@@ -1427,8 +1397,7 @@ function returnToIntro() {
     canvas.tabIndex=-1;
     introActive=true;
     introDive=false;
-    discoveryLaunchPending=false;
-    discoveryDrift=false;
+    launchPending=false;
     cameraTransition=null;
     launchTransition=null;
     previewTarget=null;
@@ -1436,6 +1405,8 @@ function returnToIntro() {
     previewOrbitAngle=previewOrbitTargetAngle=0;
     arrivalPreview=false;
     parkedTarget=null;
+    pendingArrival=null;
+    document.getElementById('destinationsClose').click();
     autopilotTarget=null;
     earthApproachReady=false;earthApproachDistance=0;visitApproaches.clear();
     autopilotWaypoint=null;autopilotWaypointExit=null;
@@ -1450,8 +1421,7 @@ function returnToIntro() {
     setDiscoveryOpen(false);
     setGuideHidden(true);
     selectPlanet('earth');
-    updateDiscoveryChoice();
-    showIntroModes(false,false);
+    updateContinueButton();
     updateAutopilotUI();
     camera.fov=52;
     camera.updateProjectionMatrix();
@@ -1470,24 +1440,24 @@ function saveFlightState() {
   try {
     if(sessionStorage.getItem('odyssey-flight-active')!=='yes')return;
     const state=JSON.stringify({
-      position:shipPosition.toArray(),yaw,pitch,cameraMode,selectedId,discoveryDrift,earthApproachReady,visitApproaches:[...visitApproaches.entries()],
+      position:shipPosition.toArray(),yaw,pitch,cameraMode,selectedId:pendingArrival??selectedId,earthApproachReady,visitApproaches:[...visitApproaches.entries()],
       autopilotId:autopilotTarget?.data.id??null,
       parkedPreviewId:arrivalPreview?previewTarget?.data.id??null:null,
       parkedId:parkedTarget?.data.id??null,
       parkedOffset:parkedTarget?parkedOffset.toArray():null,
       previewOrbitAngle:arrivalPreview?previewOrbitTargetAngle:0,
-      discoveryOpen:!document.querySelector('#discoveryPanel').hidden,
-      guideOpen:!guideHidden,
+      discoveryOpen:document.querySelector('#discoveryToggle').getAttribute('aria-expanded')==='true',
+      guideOpen:!!pendingArrival||!guideHidden,
     });
     sessionStorage.setItem('odyssey-flight-state',JSON.stringify({...JSON.parse(state),visit:earthSurface?.active?earthSurface.snapshot():null,cabin:cabinActive?shipCabin.snapshot():null}));
-    if(gameMode==='discovery')localStorage.setItem('odyssey-discovery-flight',state);
+    localStorage.setItem('odyssey-exploration-flight',state);
   } catch {}
 }
 
 let pendingSceneRestore=null;
 function restoreSessionScene(){
   const resume=pendingSceneRestore;pendingSceneRestore=null;
-  if(resume?.visit&&getVisitSite(resume.visit.worldId)&&!isWorldLocked(resume.visit.worldId)){
+  if(resume?.visit&&landingSite(resume.visit.worldId)){
     selectPlanet(resume.visit.worldId);openLandingSite(resume.visit);
   }else if(resume?.cabin){openShipCabin();if(cabinActive)shipCabin.restore(resume.cabin);}
 }
@@ -1502,12 +1472,11 @@ function restoreFlightState(savedState=null) {
     pitch=targetPitch=THREE.MathUtils.clamp(state.pitch,-maxAutopilotPitch,maxAutopilotPitch);
     bank=0;
     velocity.set(0,0,0);
-    discoveryDrift=gameMode==='discovery'&&state.discoveryDrift===true&&!reducedMotion.matches;
-    cameraMode=state.cameraMode==='first-person'?'first-person':'chase';
+    cameraMode=flightViews.includes(state.cameraMode)?state.cameraMode:'chase';
     document.querySelector('#app').classList.toggle('camera-chase',cameraMode==='chase');
     document.querySelectorAll('[data-camera]').forEach(button=>button.setAttribute('aria-pressed',button.dataset.camera===cameraMode?'true':'false'));
     if(destinations.some(planet=>planet.id===state.selectedId))selectPlanet(state.selectedId);
-    if(state.autopilotId&&state.autopilotId!=='sun'&&!isWorldLocked(state.autopilotId)&&destinations.some(planet=>planet.id===state.autopilotId)){
+    if(state.autopilotId&&state.autopilotId!=='sun'&&destinations.some(planet=>planet.id===state.autopilotId)){
       autopilotTarget=bodies.find(body=>body.data.id===state.autopilotId);
       if(autopilotTarget){
         autopilotWaypoint=null;autopilotWaypointExit=null;
@@ -1517,7 +1486,7 @@ function restoreFlightState(savedState=null) {
     }
     if((state.parkedId||state.parkedPreviewId)&&!autopilotTarget&&Array.isArray(state.parkedOffset)&&state.parkedOffset.length===3&&state.parkedOffset.every(Number.isFinite)){
       const body=bodies.find(item=>item.data.id===(state.parkedId||state.parkedPreviewId));
-      if(body&&!isWorldLocked(body.data.id)){
+      if(body){
         arrivalPreview=state.parkedPreviewId===body.data.id;
         parkedTarget=body;
         suppressedFlybyWorlds.add(body.data.id);
@@ -1531,7 +1500,7 @@ function restoreFlightState(savedState=null) {
         document.querySelector('#app').classList.toggle('destination-preview',arrivalPreview);
       }
     }
-    if(gameMode==='exploration'&&!autopilotTarget&&!parkedTarget){
+    if(!autopilotTarget&&!parkedTarget){
       const earth=bodies.find(body=>body.data.id==='earth');
       clearOrbitalSweep(shipPosition,earth.group.position,moonOrbitRadius,moonData.radius,flightScale.clearance);
     }
@@ -1542,69 +1511,33 @@ function restoreFlightState(savedState=null) {
   } catch {return false;}
 }
 
-function savedDiscoveryFlight() {
+function savedFlight() {
   try {
-    const state=JSON.parse(localStorage.getItem('odyssey-discovery-flight')||'null');
+    const state=JSON.parse(localStorage.getItem('odyssey-exploration-flight') || localStorage.getItem('odyssey-discovery-flight') || 'null');
     return state&&Array.isArray(state.position)&&state.position.length===3&&state.position.every(Number.isFinite)&&Number.isFinite(state.yaw)&&Number.isFinite(state.pitch)?state:null;
   } catch {return null;}
 }
 
-function hasDiscoverySave() {
-  return Boolean(savedDiscoveryFlight())||scannedBodies.size>0;
+function updateContinueButton() {
+  document.getElementById('resumeGameButton').hidden=!savedFlight();
 }
 
-function updateDiscoveryChoice() {
-  document.getElementById('resumeGameButton').hidden=!hasDiscoverySave();
-}
-
-function startNewDiscoveryGame() {
-  earthMap.reset('discovery');
-  observationCache=null;
-  scannedBodies.clear();
-  scannedLandmarks.clear();
-  captainLog=[];
-  pendingLogSnapshots=[];
-  photos=[];
-  photoPending=false;
-  flybyTracker.clear();
-  suppressedFlybyWorlds.clear();
-  asteroidRocks.forEach(rock=>{delete rock.lastLoggedImpactAt;});
-  renderCaptainLog();
-  renderPhotoGallery();
-  scanSeconds=0;scanTargetId=null;scanResultUntil=0;
-  document.querySelector('#scanFeedback').hidden=true;
-  try {
-    localStorage.removeItem('odyssey-scanned-worlds');
-    localStorage.removeItem('odyssey-discovery-flight');
-    localStorage.removeItem('odyssey-discovery-log');
-    localStorage.removeItem('odyssey-discovery-landmarks');
-    localStorage.removeItem('odyssey-discovery-photos');
-    localStorage.removeItem('odyssey-discovery-observations');
-    sessionStorage.removeItem('odyssey-flight-state');
-  } catch {}
-  setDiscoveryOpen(false);
-  setGuideHidden(true);
-  refreshDiscoveryUI();
-  startGame(true);
-}
-
-function resumeDiscoveryGame() {
-  if(!introActive||discoveryLaunchPending||!hasDiscoverySave())return;
-  setGameMode('discovery');
-  const saved=savedDiscoveryFlight();
-  if(!saved){startGame(true);return;}
-  discoveryLaunchPending=true;
+function resumeFlight() {
+  if(!introActive||launchPending)return;
+  const saved=savedFlight();
+  if(!saved){startGame();return;}
+  launchPending=true;
   const overlay=document.getElementById('introOverlay');
   overlay.inert=true;
   const curtain=document.querySelector('#sceneCurtain');
   curtain.classList.add('covered');
   window.setTimeout(()=>{
     if(!introActive)return;
-    discoveryLaunchPending=false;
+    launchPending=false;
     if(!restoreFlightState(saved)){
       curtain.classList.remove('covered');
       overlay.inert=false;
-      updateDiscoveryChoice();
+      updateContinueButton();
       return;
     }
     introActive=false;
@@ -1626,45 +1559,12 @@ function resumeDiscoveryGame() {
   },reducedMotion.matches?80:250);
 }
 
-function showIntroModes(show,focus=true) {
-  const menu=document.getElementById('introMenu');
-  const modes=document.getElementById('introModes');
-  menu.inert=show;
-  modes.inert=!show;
-  menu.setAttribute('aria-hidden',String(show));
-  modes.setAttribute('aria-hidden',String(!show));
-  const newGame=document.getElementById('newGameButton');
-  newGame.setAttribute('aria-expanded',String(show));
-  if(focus)(show?document.getElementById('discoveryModeButton'):newGame).focus();
-}
-
 function setupIntro() {
   const overlay=document.getElementById('introOverlay');
-  const confirm=document.getElementById('newDiscoveryDialog');
-  const discoveryButton=document.getElementById('discoveryModeButton');
-  function startDiscovery(){setGameMode('discovery');startNewDiscoveryGame();}
-  document.getElementById('newGameButton').addEventListener('click',()=>showIntroModes(true));
-  document.getElementById('introBackButton').addEventListener('click',()=>showIntroModes(false));
-  document.getElementById('resumeGameButton').addEventListener('click',resumeDiscoveryGame);
-  discoveryButton.addEventListener('click',()=>{
-    if(discoveryLaunchPending)return;
-    if(!hasDiscoverySave()){startDiscovery();return;}
-    confirm.returnValue='';
-    confirm.showModal();
-  });
-  confirm.addEventListener('close',()=>{
-    if(confirm.returnValue==='start')startDiscovery();
-    else discoveryButton.focus();
-  });
-  document.getElementById('explorationModeButton').addEventListener('click',()=>{
-    if(discoveryLaunchPending)return;
-    setGameMode('exploration');
-    startGame();
-  });
+  document.getElementById('newGameButton').addEventListener('click',startGame);
+  document.getElementById('resumeGameButton').addEventListener('click',resumeFlight);
   overlay.addEventListener('keydown',event=>{
-    const modesOpen=!document.getElementById('introModes').inert;
-    if(event.key==='Escape'&&modesOpen){event.preventDefault();showIntroModes(false);return;}
-    const menu=document.getElementById(modesOpen?'introModes':'introMenu');
+    const menu=document.getElementById('introMenu');
     const options=[...menu.querySelectorAll('button:not([hidden])')];
     const index=options.indexOf(document.activeElement);
     const directions={ArrowUp:-1,ArrowDown:1};
@@ -1691,48 +1591,21 @@ function setupIntro() {
   canvas.tabIndex=-1;
 }
 
-function isWorldLocked(id) {
-  return gameMode==='discovery'&&!scannedBodies.has(id);
-}
-
-function setGameMode(mode,save=true) {
-  gameMode=mode==='exploration'?'exploration':'discovery';
-  document.querySelector('#app').classList.toggle('exploration-mode',gameMode==='exploration');
+function setupExploration() {
+  document.querySelector('#app').classList.add('exploration-mode');
   loadCaptainLog();
   loadPhotos();
   loadLandmarks();
-  renderVoyages();
-  refreshDiscoveryUI();
-  if(isWorldLocked(selectedId)){
-    setDiscoveryOpen(false);
-    setGuideHidden(true);
-  }
+  refreshDestinations();
   updateAutopilotUI();
-  updateDiscoveryChoice();
-  if(save)try{localStorage.setItem('odyssey-flight-mode',gameMode);}catch{}
-}
-
-function setupGameModes() {
-  let saved='discovery';
-  try{saved=localStorage.getItem('odyssey-flight-mode')==='exploration'?'exploration':'discovery';}catch{}
-  setGameMode(saved,false);
+  updateContinueButton();
 }
 
 function setupDestinationToggle() {
   const button=document.querySelector('#destinationsToggle');
   const close=document.querySelector('#destinationsClose');
   const panel=document.querySelector('.destination-panel');
-  const guide=document.getElementById('fieldGuide');
-  const panelSizeObserver=new ResizeObserver(()=>{
-    const height=panel.getBoundingClientRect().height;
-    if(height>0)guide.style.setProperty('--destinations-panel-height',`${height}px`);
-  });
-  panelSizeObserver.observe(panel,{box:'border-box'});
-  window.addEventListener('pagehide',event=>{
-    if(!event.persisted)panelSizeObserver.disconnect();
-  });
-  let hidden=matchMedia('(max-width:800px)').matches;
-  try{if(!hidden)hidden=localStorage.getItem('odyssey-hide-destinations')==='yes';}catch{}
+  let hidden=true;
   function applyHidden() {
     const hadFocus=panel.contains(document.activeElement);
     document.querySelector('#app').classList.toggle('destinations-hidden',hidden);
@@ -1741,7 +1614,6 @@ function setupDestinationToggle() {
     button.setAttribute('aria-expanded',hidden?'false':'true');
     button.hidden=!hidden;
     if(hidden&&hadFocus)button.focus({preventScroll:true});
-    try{localStorage.setItem('odyssey-hide-destinations',hidden?'yes':'no');}catch{}
   }
   button.addEventListener('click',()=>{hidden=false;applyHidden();});
   close.addEventListener('click',()=>{hidden=true;applyHidden();});
@@ -1761,7 +1633,6 @@ function setGuideHidden(hidden) {
 }
 
 function showGuide() {
-  if(isWorldLocked(selectedId))return;
   setGuideHidden(false);
 }
 
@@ -1785,16 +1656,16 @@ function pointedLandmark(worldHit=pointedPlanet()) {
   const surfaceId=worldHit?.object.userData.id;
   if(surfaceId&&worldHit.uv){
     const landmark=surfaceLandmarkAt(surfaceId,worldHit.uv.x,worldHit.uv.y);
-    if(landmark&&!isWorldLocked(landmark.worldId))return {landmark,hit:worldHit};
+    if(landmark)return {landmark,hit:worldHit};
   }
   const ringHit=raycaster.intersectObjects(landmarkMeshes,false).find(hit=>hit.distance<2000&&(!worldHit||hit.distance<worldHit.distance));
   const landmark=landmarks.find(item=>item.id===ringHit?.object.userData.landmarkId);
-  return landmark&&!isWorldLocked(landmark.worldId)?{landmark,hit:ringHit}:null;
+  return landmark?{landmark,hit:ringHit}:null;
 }
 
-function beginCameraTransition(duration=1.2) {
+function beginCameraTransition(duration=1.2,follow=false) {
   if(reducedMotion.matches){cameraTransition=null;return;}
-  cameraTransition={position:camera.position.clone(),quaternion:camera.quaternion.clone(),elapsed:0,duration};
+  cameraTransition={follow,yaw,position:camera.position.clone(),quaternion:camera.quaternion.clone(),elapsed:0,duration};
 }
 
 function applyCameraTransition(dt) {
@@ -1802,10 +1673,29 @@ function applyCameraTransition(dt) {
   cameraTransition.elapsed=Math.min(cameraTransition.duration,cameraTransition.elapsed+dt);
   const t=cameraTransition.elapsed/cameraTransition.duration;
   const eased=t*t*(3-2*t);
+  if(cameraTransition.follow){
+    const turn=yaw-cameraTransition.yaw;
+    cameraTransition.position.add(cameraShipShift).sub(shipPosition).applyAxisAngle(worldUp,turn).add(shipPosition);
+    cameraTransition.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(worldUp,turn));
+    cameraTransition.yaw=yaw;
+  }
   const destinationPosition=camera.position.clone();
   const destinationQuaternion=camera.quaternion.clone();
-  camera.position.lerpVectors(cameraTransition.position,destinationPosition,eased);
-  camera.quaternion.slerpQuaternions(cameraTransition.quaternion,destinationQuaternion,eased);
+  if(cameraTransition.returning){
+    // Settle behind the ship before closing the final few hull lengths.
+    // A single world-space lerp compresses the whole reveal into the last frame.
+    const approach=THREE.MathUtils.smootherstep(t,0,.63);
+    const settle=THREE.MathUtils.smootherstep(t,.48,1);
+    const offset=chaseCameraPosition().sub(shipPosition);
+    const staging=shipPosition.clone().addScaledVector(offset,6);
+    const end=cameraMode==='chase'?destinationPosition:shipPosition;
+    staging.lerp(end,settle);
+    camera.position.lerpVectors(cameraTransition.position,staging,approach);
+    camera.quaternion.slerpQuaternions(cameraTransition.quaternion,destinationQuaternion,approach);
+  }else{
+    camera.position.lerpVectors(cameraTransition.position,destinationPosition,eased);
+    camera.quaternion.slerpQuaternions(cameraTransition.quaternion,destinationQuaternion,eased);
+  }
   if(t===1){cameraTransition=null;introDive=false;document.querySelector('#app').classList.remove('launching');}
 }
 
@@ -1858,27 +1748,26 @@ function updateCamera(dt,instant=false) {
     }
     return;
   }
-  unlockLens=THREE.MathUtils.damp(unlockLens,unlockCinematicActive&&!reducedMotion.matches?1:0,unlockCinematicActive?2.5:4,dt);
   const previewLens=['saturn','uranus'].includes(previewTarget?.data.id)?18:53;
-  const targetFov=previewTarget?previewLens:(cameraMode==='first-person'?72+(reducedMotion.matches?0:boostAmount*3):64+(reducedMotion.matches?0:boostAmount*4))-unlockLens*5;
+  const targetFov=previewTarget?previewLens:(cameraMode!=='chase'?72+(reducedMotion.matches?0:boostAmount*3):64+(reducedMotion.matches?0:boostAmount*4));
   const nextFov=instant?targetFov:THREE.MathUtils.damp(camera.fov,targetFov,5,dt);
   if(Math.abs(camera.fov-nextFov)>.005){camera.fov=nextFov;camera.updateProjectionMatrix();}
   engineGlows.forEach(glow=>{
-    const size=1.25+boostAmount*1.1;
-    glow.scale.set(size,size,1);
-    glow.material.opacity=.75+boostAmount*.25;
+    const size=1.45+boostAmount*.85;
+    glow.scale.set(size,size*.47,1);
+    glow.material.opacity=.6+boostAmount*.4;
   });
   boostPlumes.forEach(plume=>{
     plume.material.opacity=boostAmount*.7;
-    plume.scale.setScalar(.7+boostAmount*.55);
+    plume.scale.set(2.25,1+boostAmount*.65,.42);
   });
   shipRotation.set(pitch,yaw,bank,'YXZ');
   direction.set(0,0,-1).applyEuler(shipRotation);
   shipMesh.position.copy(shipPosition);
   shipMesh.rotation.copy(shipRotation);
-  const cameraDistance=camera.position.distanceTo(shipPosition);
+
   for(const guide of orbitGuides)guide.visible=!previewTarget;
-  shipMesh.visible=!previewTarget&&(cameraTransition?cameraDistance>flightScale.transitionVisibilityDistance:cameraMode!=='first-person');
+  shipMesh.visible=false;
   if(previewTarget) {
     const center=previewTarget.group.position;
     const radius=previewTarget.data.radius;
@@ -1908,10 +1797,11 @@ function updateCamera(dt,instant=false) {
     applyCameraTransition(dt);
     return;
   }
-  if(cameraMode==='first-person') {
+  if(cameraMode!=='chase') {
     camera.position.copy(shipPosition);
     camera.rotation.set(pitch,yaw,reducedMotion.matches?0:bank*.28,'YXZ');
     applyCameraTransition(dt);
+    shipMesh.visible=!!cameraTransition?.follow&&camera.position.distanceTo(shipPosition)>flightScale.transitionVisibilityDistance;
     return;
   }
   const targetPosition=chaseCameraPosition();
@@ -1921,18 +1811,19 @@ function updateCamera(dt,instant=false) {
   camera.lookAt(temp.copy(shipPosition).addScaledVector(levelDirection,flightScale.chaseFocus));
   if(!reducedMotion.matches)camera.rotateZ(bank*.13);
   applyCameraTransition(dt);
+  shipMesh.visible=camera.position.distanceTo(shipPosition)>flightScale.transitionVisibilityDistance;
 }
 
 function setCameraMode(mode) {
   if(cabinActive)return;
   if(earthSurface?.active){earthSurface.setView(mode);return;}
-  if(!['first-person','chase'].includes(mode))return;
-  exitPreview();
-  beginCameraTransition(.95);
+  if(!flightViews.includes(mode))return;
+  if(previewTarget)exitPreview();
+  else if(mode!==cameraMode)beginCameraTransition(.58,true);
   cameraMode=mode;
   document.querySelector('#app').classList.toggle('camera-chase',mode==='chase');
   document.querySelectorAll('[data-camera]').forEach(button=>button.setAttribute('aria-pressed',button.dataset.camera===mode?'true':'false'));
-  updateCamera(0);
+  updateCamera(0,!cameraTransition);
 }
 
 function updatePlanetSurface(id,image) {
@@ -2013,16 +1904,7 @@ function buildPlanetList() {
     });
     list.append(button);
   });
-  refreshDiscoveryUI();
-}
-
-function loadDiscoveries() {
-  try {
-    const saved=JSON.parse(localStorage.getItem('odyssey-scanned-worlds')||'[]');
-    if(Array.isArray(saved))for(const id of saved){
-      if(destinations.some(planet=>planet.id===id))scannedBodies.add(id);
-    }
-  } catch {}
+  refreshDestinations();
 }
 
 function loadLandmarks() {
@@ -2039,7 +1921,7 @@ function renderLandmarkList() {
   if(!list)return;
   list.replaceChildren();
   const local=landmarks.filter(item=>item.worldId===selectedId);
-  list.hidden=!local.length||isWorldLocked(selectedId);
+  list.hidden=!local.length;
   if(list.hidden)return;
   const heading=document.createElement('h4');heading.textContent=`LANDMARKS · ${local.filter(item=>scannedLandmarks.has(item.id)).length}/${local.length}`;
   list.append(heading);
@@ -2055,63 +1937,20 @@ function renderLandmarkList() {
   }
 }
 
-function refreshDiscoveryUI() {
-  document.querySelector('#discoveryCount').textContent=gameMode==='discovery'?`${scannedBodies.size} / ${destinations.length} scanned`:'';
+function refreshDestinations() {
   document.querySelectorAll('.planet-row').forEach(row=>{
     const planet=destinations.find(item=>item.id===row.dataset.id);
-    const scanned=scannedBodies.has(row.dataset.id);
-    const locked=isWorldLocked(row.dataset.id);
-    row.disabled=locked;
-    row.classList.toggle('locked',locked);
-    row.classList.toggle('active',!locked&&row.dataset.id===selectedId);
-    row.setAttribute('aria-current',!locked&&row.dataset.id===selectedId?'true':'false');
-    row.querySelector('.planet-row-name').textContent=locked?(planet.id==='comet'?'Unknown object':'Unknown world'):planet.name;
-    row.querySelector('.planet-row-index').textContent=locked?'LOCKED':scanned?'✓':planet.index;
-    row.setAttribute('aria-label',locked?`${planet.id==='comet'?'Unknown object':'Unknown destination'}. Scan it to unlock.`:`Select ${planet.name}${scanned?', scanned':''}`);
+    row.classList.toggle('active',planet.id===selectedId);
+    row.setAttribute('aria-current',String(planet.id===selectedId));
+    row.querySelector('.planet-row-index').textContent=planet.index;
   });
-  document.querySelector('#discoveryToggle').hidden=isWorldLocked(selectedId);
-}
-
-function scanRangeFor(id) {
-  const planet=destinations.find(item=>item.id===id);
-  const center=id==='sun'?sunMesh.position:bodies.find(body=>body.data.id===id)?.group.position;
-  if(!planet||!center)return false;
-  return shipPosition.distanceTo(center)-planet.radius<=(id==='comet'?90:Math.max(24,planet.radius*.7));
-}
-
-function endUnlockCinematic(immediate=false) {
-  if(unlockCinematicTimer!==null){window.clearTimeout(unlockCinematicTimer);unlockCinematicTimer=null;}
-  if(unlockHideTimer!==null){window.clearTimeout(unlockHideTimer);unlockHideTimer=null;}
-  unlockCinematicActive=false;
-  const overlay=document.querySelector('#unlockCinematic');
-  overlay.classList.remove('active');
-  document.querySelector('#app').classList.remove('unlock-active');
-  if(immediate){overlay.hidden=true;unlockLens=0;}
-  else unlockHideTimer=window.setTimeout(()=>{overlay.hidden=true;unlockHideTimer=null;},350);
-}
-
-function showUnlockCinematic(planet,fact) {
-  endUnlockCinematic(true);
-  const overlay=document.querySelector('#unlockCinematic');
-  document.querySelector('#unlockName').textContent=planet.name+' discovered';
-  document.querySelector('#unlockCount').textContent=`${scannedBodies.size} of ${destinations.length} scanned`;
-  document.querySelector('#unlockFact').textContent=fact;
-  overlay.hidden=false;
-  unlockCinematicActive=true;
-  requestAnimationFrame(()=>{
-    if(!unlockCinematicActive)return;
-    overlay.classList.add('active');
-    document.querySelector('#app').classList.add('unlock-active');
-  });
-  unlockCinematicTimer=window.setTimeout(()=>endUnlockCinematic(),reducedMotion.matches?1600:3100);
 }
 
 function updateScanner(dt,elapsed) {
   const feedback=document.querySelector('#scanFeedback');
-  const blocked=introActive||introDive||returningToIntro||previewTarget||unlockCinematicActive||
+  const blocked=introActive||introDive||returningToIntro||previewTarget||
     !document.querySelector('#helpOverlay').hidden||
     !document.querySelector('#logOverlay').hidden||
-    !document.querySelector('#voyageOverlay').hidden||
     !document.querySelector('#settingsOverlay').hidden||
     !document.querySelector('#exitOverlay').hidden;
   if(blocked){feedback.hidden=true;scanSeconds=0;scanTargetId=null;return;}
@@ -2153,59 +1992,61 @@ function updateScanner(dt,elapsed) {
     }
     return;
   }
-  const id=worldHit?.object.userData.id;
-  if(gameMode==='discovery'&&keys.has('KeyR')&&id&&!scannedBodies.has(id)){
-    const planet=destinations.find(item=>item.id===id);
-    const targetKind=id==='comet'?'object':'world';
-    feedback.hidden=false;
-    feedback.classList.remove('complete');
-    document.querySelector('#scanFact').hidden=true;
-    if(!scanRangeFor(id)){
-      document.querySelector('#scanTitle').textContent=`Move closer to scan unknown ${targetKind}`;
-      document.querySelector('#scanFill').style.width='0%';
-      document.querySelector('#scanMeter').setAttribute('aria-valuenow','0');
-      scanSeconds=0;scanTargetId=null;
-      return;
-    }
-    if(scanTargetId!==id){scanTargetId=id;scanSeconds=0;}
-    scanSeconds=Math.min(2.4,scanSeconds+dt);
-    document.querySelector('#scanTitle').textContent=`Scanning unknown ${targetKind} · ${Math.round(scanSeconds/2.4*100)}%`;
-    document.querySelector('#scanFill').style.width=`${scanSeconds/2.4*100}%`;
-    document.querySelector('#scanMeter').setAttribute('aria-valuenow',String(Math.round(scanSeconds/2.4*100)));
-    if(scanSeconds>=2.4){
-      scannedBodies.add(id);
-      recordLog('scan',id,{});
-      try{localStorage.setItem('odyssey-scanned-worlds',JSON.stringify([...scannedBodies]));}catch{}
-      refreshDiscoveryUI();
-      updateAutopilotUI();
-      const [title,description]=discovery[id].notes.find(([note])=>!landmarks.some(item=>item.worldId===id&&item.name===note))||['Discovery',discovery[id].lead];
-      document.querySelector('#scanTitle').textContent=`${planet.name} discovered · ${scannedBodies.size}/${destinations.length}`;
-      const fact=document.querySelector('#scanFact');
-      fact.textContent=`${title}: ${description}`;
-      fact.hidden=false;
-      feedback.classList.add('complete');
-      scanResultUntil=elapsed+5;
-      scanSeconds=0;scanTargetId=null;
-      showUnlockCinematic(planet,`${title}: ${description}`);
-      feedback.hidden=true;
-      shipAudio.cue('discovery');
-    }
-    return;
-  }
   scanSeconds=0;scanTargetId=null;
   feedback.hidden=elapsed>=scanResultUntil;
 }
 
-function setDiscoveryOpen(open) {
-  if(open&&isWorldLocked(selectedId))return;
+let factsAnimation=null;
+
+function setDiscoveryOpen(open, animate=false) {
   const planet=destinations.find(item=>item.id===selectedId);
   const facts=discovery[planet.id];
   const details=document.querySelector('#discoveryPanel');
   const toggle=document.querySelector('#discoveryToggle');
-  details.hidden=!open;
+  const guide=document.getElementById('fieldGuide');
+  const startHeight=details.offsetHeight;
+  const startOpacity=getComputedStyle(details).opacity;
+  if(factsAnimation){
+    factsAnimation.onfinish=null;
+    factsAnimation.cancel();
+    factsAnimation=null;
+  }
   toggle.setAttribute('aria-expanded',String(open));
   toggle.textContent=open?'Hide facts':'More facts';
-  if(!open)return;
+  details.inert=!open;
+  if(open){
+    details.hidden=false;
+    populateFacts(planet,facts);
+  }
+  if(!animate || reducedMotion.matches){
+    details.hidden=!open;
+    if(open && animate)document.getElementById('discoveryLead').scrollIntoView({block:'nearest'});
+    return;
+  }
+
+  // Animate only the visible extent. Longer entries scroll inside the guide.
+  const style=getComputedStyle(guide);
+  const timing=style.getPropertyValue('--panel-duration').trim();
+  const duration=parseFloat(timing)*(timing.endsWith('ms')?1:1000);
+  const limit=parseFloat(style.maxHeight);
+  const base=guide.scrollHeight-details.offsetHeight;
+  const lead=document.getElementById('discoveryLead');
+  const introHeight=lead.getBoundingClientRect().bottom-details.getBoundingClientRect().top;
+  const visible=Math.max(introHeight,limit-base);
+  const extent=Math.min(details.scrollHeight,visible+guide.scrollTop);
+  const from=Math.min(startHeight,extent);
+  factsAnimation=details.animate([
+    {height:from+'px',opacity:startHeight?startOpacity:0},
+    {height:(open?extent:0)+'px',opacity:open?1:0}
+  ],{duration,easing:style.getPropertyValue('--ease-out').trim()});
+  factsAnimation.onfinish=()=>{
+    details.hidden=!open;
+    factsAnimation=null;
+    if(open)lead.scrollIntoView({block:'nearest',behavior:'smooth'});
+  };
+}
+
+function populateFacts(planet,facts) {
   document.querySelector('#discoveryHeading').textContent=`${planet.name} facts`;
   document.querySelector('#discoveryLead').textContent=facts.lead;
   const stats=document.querySelector('#discoveryStats');
@@ -2233,7 +2074,7 @@ function setDiscoveryOpen(open) {
 function selectPlanet(id,preview=false) {
   if(cabinActive)return;
   const planet=destinations.find(p=>p.id===id);
-  if(!planet||isWorldLocked(id))return;
+  if(!planet)return;
   if(selectedId!==id){
     setDiscoveryOpen(false);
     document.querySelector('#fieldGuide').scrollTop=0;
@@ -2268,9 +2109,7 @@ function selectPlanet(id,preview=false) {
   updateLandingUI();
   if(preview&&autopilotTarget)showGuide();
   if(preview&&!autopilotTarget) {
-    discoveryDrift=false;
-    arrivalPreview=false;
-    parkedTarget=null;
+    arrivalPreview=parkedTarget?.data.id===id;
     previewOrbitAngle=previewOrbitTargetAngle=0;
     showGuide();
     beginCameraTransition(1.35);
@@ -2283,18 +2122,20 @@ function selectPlanet(id,preview=false) {
 
 function showArrivalPreview(body) {
   if(body.data.id==='earth'){earthApproachReady=true;autopilotMessage='Parked near Earth · ready to land';}
-  selectPlanet(body.data.id);
-  endUnlockCinematic(true);
-  completeVoyageStop(body.data.id);
   suppressedFlybyWorlds.add(body.data.id);
   recordLog('station',body.data.id,{
     distance:Math.max(0,Math.round(shipPosition.distanceTo(body.group.position)-body.data.radius)),
   });
+  parkedTarget=body;
+  parkedOffset.copy(shipPosition).sub(body.group.position);
+  if(cabinActive){
+    pendingArrival=body.data.id;
+    return;
+  }
+  selectPlanet(body.data.id);
   setDiscoveryOpen(false);
   showGuide();
   arrivalPreview=true;
-  parkedTarget=body;
-  parkedOffset.copy(shipPosition).sub(body.group.position);
   previewOrbitAngle=previewOrbitTargetAngle=0;
   beginCameraTransition(1.35);
   previewTarget=body;
@@ -2311,12 +2152,12 @@ function rotatePreview(direction) {
 function exitPreview() {
   if(cabinActive)return;
   if(!previewTarget)return;
-  beginCameraTransition(1.05);
+  beginCameraTransition(1.6);
+  if(cameraTransition)cameraTransition.returning=true;
   previewTarget=null;
   document.querySelector('#returnToShip').hidden=true;
   previewOrbitAngle=previewOrbitTargetAngle=0;
   arrivalPreview=false;
-  parkedTarget=null;
   document.querySelector('#app').classList.remove('destination-preview');
   updateCamera(0);
 }
@@ -2324,9 +2165,9 @@ function exitPreview() {
 function updateAutopilotUI() {
   updateLandingUI();
   const button=document.querySelector('#autopilotButton');
-  button.hidden=isWorldLocked(selectedId)||(selectedId==='sun'&&!autopilotTarget);
-  button.setAttribute('aria-pressed',autopilotTarget?'true':'false');
-  button.textContent=autopilotTarget?'Cancel autopilot':`Fly to ${destinations.find(p=>p.id===selectedId).name}`;
+  const active=autopilotTarget?.data.id===selectedId;
+  button.setAttribute('aria-pressed',active?'true':'false');
+  button.textContent=active?'Cancel autopilot':`Fly to ${destinations.find(p=>p.id===selectedId).name}`;
   document.querySelector('#autopilotStatus').textContent=selectedId==='sun'&&!autopilotTarget?'Observe from a safe distance.':autopilotMessage;
   document.querySelector('#app').classList.toggle('autopilot-active',Boolean(autopilotTarget));
 }
@@ -2346,13 +2187,16 @@ function stopAutopilot(message='Manual flight') {
 function toggleAutopilot() {
   if(cabinActive)return;
   shipAudio.start();
-  if(autopilotTarget){stopAutopilot();return;}
-  if(selectedId==='sun'||isWorldLocked(selectedId))return;
+  if(autopilotTarget){
+    const cancel=autopilotTarget.data.id===selectedId;
+    stopAutopilot();
+    if(cancel)return;
+  }
+  if(selectedId==='sun')return;
   exitPreview();
   parkedTarget=null;arrivalPreview=false;
   autopilotTarget=bodies.find(body=>body.data.id===selectedId);
   if(!autopilotTarget)return;
-  discoveryDrift=false;
   autopilotWaypoint=null;autopilotWaypointExit=null;
   autopilotProgress=null;
   autopilotLastTargetPosition=null;autopilotTargetVelocity.set(0,0,0);
@@ -2413,11 +2257,11 @@ function setupAudioControls() {
 }
 
 function captainLogKey() {
-  return gameMode==='discovery'?'odyssey-discovery-log':'odyssey-exploration-log';
+  return 'odyssey-exploration-log';
 }
 
 function photoKey() {
-  return gameMode==='discovery'?'odyssey-discovery-photos':'odyssey-exploration-photos';
+  return 'odyssey-exploration-photos';
 }
 
 function loadPhotos() {
@@ -2442,8 +2286,8 @@ function photoFeedback(message) {
 }
 
 function requestPhoto() {
-  if(introActive||introDive||launchTransition||returningToIntro||photoPending||unlockCinematicActive||
-    ['helpOverlay','logOverlay','voyageOverlay','settingsOverlay','exitOverlay'].some(id=>!document.getElementById(id).hidden))return;
+  if(introActive||introDive||launchTransition||returningToIntro||photoPending||
+    ['helpOverlay','logOverlay','settingsOverlay','exitOverlay'].some(id=>!document.getElementById(id).hidden))return;
   if(photos.length>=maxPhotos){photoFeedback('Gallery full · delete a photo in Captain’s log');return;}
   photoPending=true;
 }
@@ -2540,7 +2384,7 @@ function captureLogSnapshots() {
 
 function updateFlybyLog() {
   if(introActive||introDive||returningToIntro||previewTarget||autopilotTarget){flybyTracker.clear();return;}
-  if(!document.querySelector('#logOverlay').hidden||!document.querySelector('#voyageOverlay').hidden||!document.querySelector('#helpOverlay').hidden||
+  if(!document.querySelector('#logOverlay').hidden||!document.querySelector('#helpOverlay').hidden||
     !document.querySelector('#settingsOverlay').hidden||!document.querySelector('#exitOverlay').hidden)return;
   for(const body of [{data:sunData,group:sunMesh},...bodies]){
     if(suppressedFlybyWorlds.has(body.data.id)){
@@ -2551,111 +2395,6 @@ function updateFlybyLog() {
     const encounter=flybyTracker.update(body.data.id,shipPosition,body.group.position,body.data.radius,velocity.length());
     if(encounter)recordLog('flyby',encounter.worldId,{distance:encounter.distance,passKind:encounter.passKind});
   }
-}
-
-function saveVoyage() {
-  try{
-    if(voyageState)localStorage.setItem('odyssey-exploration-voyage',JSON.stringify(voyageState));
-    else localStorage.removeItem('odyssey-exploration-voyage');
-  }catch{}
-}
-
-function renderVoyages() {
-  const list=document.querySelector('#voyageRoutes');
-  if(!list)return;
-  list.replaceChildren();
-  for(const route of voyages){
-    const button=document.createElement('button');button.type='button';button.className='voyage-route';
-    button.setAttribute('aria-pressed',String(voyageState?.id===route.id));
-    const title=document.createElement('strong');title.textContent=route.name;
-    const stops=document.createElement('span');stops.textContent=route.stops.map(id=>destinations.find(item=>item.id===id).name).join(' · ');
-    const action=document.createElement('small');action.textContent=voyageState?.id===route.id?'RESTART ROUTE':'CHOOSE ROUTE';
-    button.append(title,stops,action);
-    button.addEventListener('click',()=>{
-      voyageState={id:route.id,index:0};saveVoyage();renderVoyages();
-      document.querySelector('#voyageNext').focus({preventScroll:true});
-    });
-    list.append(button);
-  }
-  const progress=document.querySelector('#voyageProgress');
-  const current=voyages.find(route=>route.id===voyageState?.id);
-  progress.hidden=!current;
-  const label=current?`Voyages ${voyageState.index}/${current.stops.length}`:'Voyages';
-  document.querySelector('#voyageButton span').textContent=label;
-  document.querySelector('#voyagePanelButton').textContent=label;
-  if(!current)return;
-  const done=voyageState.index>=current.stops.length;
-  const next=done?null:destinations.find(item=>item.id===current.stops[voyageState.index]);
-  document.querySelector('#voyageStatus').textContent=done
-    ?`${current.name} complete · ${current.stops.length} stops visited`
-    :`${current.name} · ${voyageState.index+1} of ${current.stops.length} · next: ${next.name}`;
-  const stopList=document.querySelector('#voyageStops');stopList.replaceChildren();
-  current.stops.forEach((id,index)=>{
-    const item=document.createElement('span');item.textContent=destinations.find(body=>body.id===id).name;
-    if(index<voyageState.index)item.className='done';
-    else if(index===voyageState.index)item.className='current';
-    stopList.append(item);
-  });
-  const nextButton=document.querySelector('#voyageNext');
-  nextButton.disabled=done;
-  nextButton.textContent=done?'Route complete':`Fly to ${next.name}`;
-}
-
-function completeVoyageStop(id) {
-  if(gameMode!=='exploration'||!voyageState)return;
-  const route=voyages.find(item=>item.id===voyageState.id);
-  if(!route||route.stops[voyageState.index]!==id)return;
-  voyageState.index++;
-  saveVoyage();renderVoyages();
-}
-
-function updateVoyageProgress() {
-  if(gameMode!=='exploration'||!voyageState||introActive||introDive||returningToIntro||previewTarget||autopilotTarget||!document.querySelector('#voyageOverlay').hidden)return;
-  const route=voyages.find(item=>item.id===voyageState.id);
-  const id=route?.stops[voyageState.index];
-  if(!id)return;
-  const body=bodies.find(item=>item.data.id===id);
-  if(body&&shipPosition.distanceTo(body.group.position)-body.data.radius<=Math.max(24,body.data.radius*.7))completeVoyageStop(id);
-}
-
-function openVoyages() {
-  if(introActive||returningToIntro||gameMode!=='exploration')return;
-  keys.clear();renderVoyages();
-  document.querySelector('#voyageOverlay').hidden=false;
-  document.querySelector('#closeVoyages').focus({preventScroll:true});
-}
-
-function closeVoyages() {
-  if(document.querySelector('#voyageOverlay').hidden)return;
-  document.querySelector('#voyageOverlay').hidden=true;
-  const trigger=document.querySelector('#app').classList.contains('destinations-hidden')
-    ?document.querySelector('#voyageButton'):document.querySelector('#voyagePanelButton');
-  trigger.focus({preventScroll:true});
-}
-
-function setupVoyages() {
-  try{
-    const saved=JSON.parse(localStorage.getItem('odyssey-exploration-voyage')||'null');
-    const route=voyages.find(item=>item.id===saved?.id);
-    if(route&&Number.isInteger(saved.index)&&saved.index>=0&&saved.index<=route.stops.length)voyageState={id:route.id,index:saved.index};
-  }catch{}
-  document.querySelector('#voyageButton').addEventListener('click',openVoyages);
-  document.querySelector('#voyagePanelButton').addEventListener('click',openVoyages);
-  document.querySelector('#closeVoyages').addEventListener('click',closeVoyages);
-  document.querySelector('#voyageOverlay').addEventListener('click',event=>{if(event.target.id==='voyageOverlay')closeVoyages();});
-  document.querySelector('#voyageEnd').addEventListener('click',()=>{voyageState=null;saveVoyage();renderVoyages();});
-  document.querySelector('#voyageNext').addEventListener('click',()=>{
-    const route=voyages.find(item=>item.id===voyageState?.id);
-    const id=route?.stops[voyageState.index];
-    if(!id)return;
-    closeVoyages();
-    if(cabinActive)closeShipCabin();
-    exitPreview();
-    if(autopilotTarget)stopAutopilot('Route changed');
-    selectPlanet(id);
-    toggleAutopilot();
-  });
-  renderVoyages();
 }
 
 function renderCaptainLog() {
@@ -2693,7 +2432,7 @@ function renderCaptainLog() {
     const heading=document.createElement('h3');
     const detail=document.createElement('p');
     const world=destinations.find(item=>item.id===entry.worldId);
-    const name=world&&(gameMode!=='discovery'||scannedBodies.has(world.id)||entry.type==='scan')?world.name:entry.worldId==='comet'?'Unknown object':'Unknown world';
+    const name=world?world.name:entry.worldId==='comet'?'Unknown object':'Unknown world';
     if(['landing','explore','board','takeoff','observation'].includes(entry.type)){
       heading.textContent={landing:'Landed on '+name,explore:'Began exploring '+name,board:'Boarded the spaceship',takeoff:'Departed '+name,observation:getVisitSite(entry.worldId)?.feature||'Observation recorded'}[entry.type];
       detail.textContent=(entry.pilot||pilotName)+' · '+(entry.site||'Lakeside clearing')+' · '+({landing:'Touchdown complete.',explore:'Surface walk started.',board:'Returned safely to the ship.',takeoff:'Returned to orbital flight.',observation:getVisitSite(entry.worldId)?.fact||'Discovery recorded.'}[entry.type]);
@@ -2741,7 +2480,7 @@ function renderPhotoGallery() {
     const details=document.createElement('div');details.className='photo-details';
     const world=destinations.find(item=>item.id===photo.worldId);
     const title=document.createElement('strong');
-    title.textContent=world?(isWorldLocked(world.id)?'Unidentified object':world.name):'Open space';
+    title.textContent=world?world.name:'Open space';
     const date=document.createElement('time');date.dateTime=new Date(photo.at).toISOString();date.textContent=new Date(photo.at).toLocaleString();
     const actions=document.createElement('div');actions.className='photo-actions';
     const download=document.createElement('a');download.href=photo.image;download.download=`odyssey-${photo.at}.jpg`;download.textContent='Download';
@@ -2760,7 +2499,7 @@ function renderPhotoGallery() {
 function openPhotoViewer(photo,trigger) {
   lastPhotoTrigger=trigger;
   const world=destinations.find(item=>item.id===photo.worldId);
-  document.querySelector('#photoViewerTitle').textContent=world?(isWorldLocked(world.id)?'Unidentified object':world.name):'Open space';
+  document.querySelector('#photoViewerTitle').textContent=world?world.name:'Open space';
   document.querySelector('#photoViewerDate').textContent=new Date(photo.at).toLocaleString();
   document.querySelector('#photoViewerImage').src=photo.image;
   const download=document.querySelector('#photoViewerDownload');
@@ -2820,7 +2559,7 @@ function setupControls() {
   resetMouseLook=stopLooking;
   canvas.addEventListener('pointerdown',event=>{
     if(event.pointerType==='touch'||event.button!==0||!canLook())return;
-    if(autopilotTarget&&!previewTarget&&!earthSurface?.active)return;
+    if(!cabinActive&&autopilotTarget&&!previewTarget&&!earthSurface?.active)return;
     lookDistance=0;
     mouseDrag={id:event.pointerId,x:event.clientX,y:event.clientY};
     canvas.setPointerCapture(event.pointerId);
@@ -2836,7 +2575,7 @@ function setupControls() {
     else if(earthSurface?.active)earthSurface.drag(dx,dy);
     else if(previewTarget)previewOrbitTargetAngle-=dx*.006;
     else if(!autopilotTarget){
-      discoveryDrift=false;targetYaw-=dx*.006;
+      targetYaw-=dx*.006;
       targetPitch=THREE.MathUtils.clamp(targetPitch-dy*.004,-maxManualPitch,maxManualPitch);
     }
     event.preventDefault();
@@ -2876,20 +2615,18 @@ function setupControls() {
       return;
     }
     if(event.code==='Escape') {
-      if(unlockCinematicActive){endUnlockCinematic(true);return;}
       if(!document.querySelector('#photoViewer').hidden)closePhotoViewer();
       else if(!document.querySelector('#exitOverlay').hidden)closeExit();
       else if(!document.querySelector('#logOverlay').hidden)closeLog();
-      else if(!document.querySelector('#voyageOverlay').hidden)closeVoyages();
       else if(!document.querySelector('#helpOverlay').hidden)closeHelp();
       else if(!document.querySelector('#settingsOverlay').hidden)closeSettings();
-      else if(cabinActive){menuHeldKeys.add('Escape');closeShipCabin();}
+      else if(cabinActive){menuHeldKeys.add('Escape');if(!shipCabin.stand())closeShipCabin();}
       else if(previewTarget)exitPreview();
       else if(!introActive)openExit();
       return;
     }
     if(introActive)return;
-    if(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement || !document.querySelector('#helpOverlay').hidden || !document.querySelector('#logOverlay').hidden || !document.querySelector('#voyageOverlay').hidden || !document.querySelector('#settingsOverlay').hidden || !document.querySelector('#exitOverlay').hidden)return;
+    if(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement || !document.querySelector('#helpOverlay').hidden || !document.querySelector('#logOverlay').hidden || !document.querySelector('#settingsOverlay').hidden || !document.querySelector('#exitOverlay').hidden)return;
     if(cabinActive&&modalOpen())return;
     if(event.code==='KeyM'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&earthSurface?.active&&!modalOpen()){event.preventDefault();earthMap.toggle();return;}
     if(event.code==='KeyI'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();openShipCabin();return;}
@@ -2898,7 +2635,8 @@ function setupControls() {
     if(cabinActive){
       if(event.ctrlKey||event.metaKey||event.altKey)return;
       if(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(event.code)){event.preventDefault();keys.add(event.code);}
-      if(event.code==='KeyE'&&!event.repeat){event.preventDefault();menuHeldKeys.add('KeyE');if(!shipCabin.activatePointedControl()&&shipCabin.nearCockpit)closeShipCabin();}
+      if(event.code==='Space'){event.preventDefault();if(!event.repeat)shipCabin.toggleSleep();}
+      if(event.code==='KeyE'&&!event.repeat){event.preventDefault();menuHeldKeys.add('KeyE');if(!shipCabin.activatePointedControl(true)&&shipCabin.nearCockpit)takeSeat();}
       return;
     }
     if(earthSurface?.active){
@@ -2910,7 +2648,6 @@ function setupControls() {
       if(event.code==='KeyC'&&!event.repeat)earthSurface.setView(earthSurface.viewMode==='chase'?'first-person':'chase');
       return;
     }
-    if(unlockCinematicActive&&event.code!=='KeyR')endUnlockCinematic(true);
     if(previewTarget&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&(event.code==='Comma'||event.code==='Period')){
       event.preventDefault();
       if(!event.repeat)rotatePreview(event.code==='Comma'?-1:1);
@@ -2918,43 +2655,33 @@ function setupControls() {
     }
     if(prevent.has(event.code))event.preventDefault();
     if(event.code==='KeyC' && !event.repeat) {
-      const modes=['first-person','chase'];
+      const modes=flightViews;
       setCameraMode(modes[(modes.indexOf(cameraMode)+1)%modes.length]);
     }
-    if(event.code==='KeyP' && !event.repeat){toggleAutopilot();return;}
+    if(event.code==='KeyP' && !event.repeat){autopilotTarget?stopAutopilot():toggleAutopilot();return;}
     if(event.code==='KeyR'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();keys.add('KeyR');return;}
     if(event.code==='KeyF' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey){
       if(previewTarget){setGuideHidden(!guideHidden);return;}
       const hit=pointedPlanet();
       const id=hit?.object.userData.id;
       if(!guideHidden&&(!id||id===selectedId))setGuideHidden(true);
-      else if(id&&isWorldLocked(id))setGuideHidden(true);
       else if(id){
         selectPlanet(id);
         showGuide();
       }
       return;
     }
-    if(discoveryDrift&&manualCodes.has(event.code))discoveryDrift=false;
     if(previewTarget&&manualCodes.has(event.code))exitPreview();
     if(autopilotTarget&&manualCodes.has(event.code)){event.preventDefault();return;}
     else if(autopilotMessage.startsWith('Arrived')&&manualCodes.has(event.code)){autopilotMessage='Manual flight';updateAutopilotUI();}
     keys.add(event.code);
   });
   document.addEventListener('keyup',event=>{keys.delete(event.code);menuHeldKeys.delete(event.code);});
-  document.querySelector('#app').addEventListener('pointerdown',()=>{if(unlockCinematicActive)endUnlockCinematic(true);});
   window.addEventListener('blur',()=>{keys.clear();menuHeldKeys.clear();});
   document.querySelectorAll('[data-camera]').forEach(button=>button.addEventListener('click',()=>setCameraMode(button.dataset.camera)));
   document.querySelector('#autopilotButton').addEventListener('click',toggleAutopilot);
-  document.querySelector('#discoveryToggle').addEventListener('click',()=>{
-    const open=document.querySelector('#discoveryPanel').hidden;
-    setDiscoveryOpen(open);
-    if(open&&!document.querySelector('#discoveryPanel').hidden){
-      document.querySelector('#discoveryHeading').scrollIntoView({
-        block:'nearest',
-        behavior:reducedMotion.matches?'auto':'smooth',
-      });
-    }
+  document.querySelector('#discoveryToggle').addEventListener('click',event=>{
+    setDiscoveryOpen(event.currentTarget.getAttribute('aria-expanded')!=='true',true);
   });
   document.querySelector('#discoveryInspect').addEventListener('click',()=>selectPlanet(selectedId,true));
   document.querySelector('#returnToShip').addEventListener('click',exitPreview);
@@ -3029,7 +2756,19 @@ function closeExit() {
   exitFromSettings=false;
 }
 
+function showControls(category){
+  for(const button of document.querySelectorAll('[data-help]')){
+    const active=button.dataset.help===category;
+    button.setAttribute('aria-pressed',String(active));
+    document.getElementById(button.getAttribute('aria-controls')).hidden=!active;
+  }
+  document.querySelector('#helpOverlay .help-card').scrollTop=0;
+}
+for(const button of document.querySelectorAll('[data-help]')){
+  button.addEventListener('click',()=>showControls(button.dataset.help));
+}
 function openHelp() {
+  showControls(cabinActive?'cabin':earthSurface?.active?'surface':'flight');
   closeSettings(false);
   keys.clear();
   document.querySelector('#helpOverlay').hidden=false;
@@ -3180,7 +2919,7 @@ function moveShip(dt,activeTime=dt) {
   if(returningToIntro){velocity.set(0,0,0);boostAmount=0;return;}
   if(introDive){velocity.set(0,0,0);boostAmount=0;return;}
   if(introActive){velocity.set(0,0,0);boostAmount=0;return;}
-  if(parkedTarget&&!autopilotTarget&&!modalOpen()&&['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].some(code=>keys.has(code))){
+  if(parkedTarget&&!previewTarget&&!autopilotTarget&&!modalOpen()&&['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].some(code=>keys.has(code))){
     parkedTarget=null; arrivalPreview=false;
   }
   if(parkedTarget&&!autopilotTarget){
@@ -3192,7 +2931,7 @@ function moveShip(dt,activeTime=dt) {
     bank=THREE.MathUtils.damp(bank,0,5,dt);
     return;
   }
-  if(!document.querySelector('#helpOverlay').hidden || !document.querySelector('#logOverlay').hidden || !document.querySelector('#voyageOverlay').hidden || !document.querySelector('#settingsOverlay').hidden || !document.querySelector('#exitOverlay').hidden){velocity.multiplyScalar(Math.exp(-6*dt));bank*=Math.exp(-7*dt);boostAmount=THREE.MathUtils.damp(boostAmount,0,5,dt);return;}
+  if(!document.querySelector('#helpOverlay').hidden || !document.querySelector('#logOverlay').hidden || !document.querySelector('#settingsOverlay').hidden || !document.querySelector('#exitOverlay').hidden){velocity.multiplyScalar(Math.exp(-6*dt));bank*=Math.exp(-7*dt);boostAmount=THREE.MathUtils.damp(boostAmount,0,5,dt);return;}
   const guidance=autopilotTarget?autopilotGuidance(dt,activeTime):null;
   if(parkedTarget||autopilotRecoveryTime>0)return;
   if(!autopilotTarget) {
@@ -3228,11 +2967,6 @@ function moveShip(dt,activeTime=dt) {
     if(guidance.targetVelocity)desiredVelocity.add(guidance.targetVelocity).clampLength(0,60);
     const boostTarget=THREE.MathUtils.clamp((desiredVelocity.length()-10)/38,0,1);
     boostAmount=THREE.MathUtils.damp(boostAmount,boostTarget,3.2,dt);
-  } else if(discoveryDrift) {
-    const nearestSurface=Math.min(...bodies.map(body=>shipPosition.distanceTo(body.group.position)-body.data.radius));
-    const coastSpeed=THREE.MathUtils.clamp((nearestSurface-100)*.1,0,22);
-    desiredVelocity.copy(direction).multiplyScalar(coastSpeed);
-    if(coastSpeed===0)discoveryDrift=false;
   } else {
     if(keys.has('KeyW'))desiredVelocity.add(direction);
     if(keys.has('KeyS'))desiredVelocity.sub(direction);
@@ -3246,7 +2980,6 @@ function moveShip(dt,activeTime=dt) {
   const solidBodies=[{position:new THREE.Vector3(),radius:sunRadius+2},...bodies.map(b=>({position:b.group.position,radius:b.data.radius+flightScale.clearance}))];
   if(solidBodies.some(o=>next.distanceToSquared(o.position)<o.radius*o.radius)){
     velocity.set(0,0,0);
-    discoveryDrift=false;
     if(autopilotTarget){autopilotWaypoint=null;autopilotWaypointExit=null;autopilotProgress?.contact();}
     return;
   }
@@ -3262,10 +2995,10 @@ function moveShip(dt,activeTime=dt) {
   contacts.sort((a,b)=>a.contact.fraction-b.contact.fraction);
   for(const {rock,contact} of contacts)if(hitAsteroid(rock,contact,dt))return;
   for(const body of bodies){
-    if(!getVisitSite(body.data.id))continue;
+    if(!landingSite(body.data.id))continue;
     const distance=next.distanceTo(body.group.position)-body.data.radius,limit=visitApproachLimit(body);
     if(distance>limit+15){visitApproaches.delete(body.data.id);if(body.data.id==='earth'){earthApproachReady=false;earthApproachDistance=0;}}
-    else if(!autopilotTarget&&!discoveryDrift&&!previewTarget&&distance<=limit&&(keys.has('KeyW')||keys.has('KeyS'))){
+    else if(!autopilotTarget&&!previewTarget&&distance<=limit&&(keys.has('KeyW')||keys.has('KeyS'))){
       const travelled=Math.min(4,(visitApproaches.get(body.data.id)||0)+shipPosition.distanceTo(next));
       visitApproaches.set(body.data.id,travelled);
       if(body.data.id==='earth'&&travelled>=4)earthApproachReady=true;
@@ -3281,7 +3014,6 @@ function clearShipBodyOverlaps() {
     if(clearBodyOverlap(shipPosition,velocity,body.group.position,body.data.radius+flightScale.clearance))cleared=true;
   }
   if(cleared){
-    discoveryDrift=false;
     parkedTarget=null;
     arrivalPreview=false;
     if(autopilotTarget){autopilotWaypoint=null;autopilotWaypointExit=null;autopilotProgress?.contact();}
@@ -3314,7 +3046,7 @@ function updateHud(elapsed) {
     return distance<best.distance?{body,distance}:best;
   },{body:null,distance:Infinity});
   document.querySelector('#speedReadout').textContent=Math.round(velocity.length()).toString();
-  document.querySelector('#nearestReadout').textContent=isWorldLocked(nearest.body.data.id)?'Unknown':nearest.body.data.name;
+  document.querySelector('#nearestReadout').textContent=nearest.body.data.name;
   document.querySelector('#distanceReadout').textContent=parkedTarget?`Parked near ${parkedTarget.data.name}`:`${Math.round(nearest.distance)} units away`;
   if(autopilotTarget)document.querySelector('#autopilotStatus').textContent=autopilotRecoveryTime>0?autopilotMessage:modalOpen()?`Paused · close the menu to continue to ${autopilotTarget.data.name}`:`Flying to ${autopilotTarget.data.name} · ${Math.max(0,Math.round(shipPosition.distanceTo(autopilotTarget.group.position)-autopilotTarget.data.radius))} units`;
   let degrees=((THREE.MathUtils.radToDeg(yaw)%360)+360)%360;
@@ -3322,12 +3054,10 @@ function updateHud(elapsed) {
   const bankDegrees=Math.round(Math.abs(THREE.MathUtils.radToDeg(bank)));
   const pitchDegrees=Math.round(Math.abs(THREE.MathUtils.radToDeg(pitch)));
   document.querySelector('#bankReadout').textContent=bankDegrees>2?`BANK ${bank>0?'LEFT':'RIGHT'} ${bankDegrees}°`:pitchDegrees>2?`NOSE ${pitch>0?'UP':'DOWN'} ${pitchDegrees}°`:'FREE FLIGHT';
-  if(discoveryDrift)document.querySelector('#bankReadout').textContent='COASTING';
   if(boostAmount>.45)document.querySelector('#bankReadout').textContent='BOOST ENGAGED';
   if(autopilotTarget)document.querySelector('#bankReadout').textContent='AUTOPILOT';
   if(elapsed<impactFeedbackUntil)document.querySelector('#bankReadout').textContent=impactFeedbackText;
   if(selectedId==='comet')document.querySelector('#planetDistance').textContent=`${Math.round(cometBody.group.position.length())} units`;
-  updateSignal();
   document.querySelector('.hud-arc').style.transform=`rotate(${THREE.MathUtils.radToDeg(bank)*.7}deg)`;
   const hit=pointedPlanet();
   const landmarkTarget=pointedLandmark(hit);
@@ -3337,34 +3067,10 @@ function updateHud(elapsed) {
     const name=scannedLandmarks.has(landmark.id)?landmark.name:'Unidentified landmark';
     label.textContent=scannedLandmarks.has(landmark.id)?name:`${name} · ${shipPosition.distanceTo(featureHit.point)<=landmark.range?'Hold R to scan':'move closer to scan'}`;
   }else if(hit){
-    const id=hit.object.userData.id;
-    if(isWorldLocked(id)){
-      label.textContent=`Unknown ${id==='comet'?'object':'world'} · ${scanRangeFor(id)?'Hold R to scan':'move closer to scan'}`;
-    }else{
-      const scanHint=gameMode==='discovery'?' · Scanned':'';
-      label.textContent=`${hit.object.userData.name} · F ${!guideHidden&&selectedId===id?'close':'info'}${scanHint}`;
-    }
+    label.textContent=hit.object.userData.name;
   }else label.textContent='';
 }
 
-function updateSignal() {
-  if(gameMode!=='discovery'||introActive||introDive||returningToIntro||previewTarget||unlockCinematicActive||
-    !document.querySelector('#helpOverlay').hidden||!document.querySelector('#logOverlay').hidden||!document.querySelector('#voyageOverlay').hidden||!document.querySelector('#settingsOverlay').hidden||!document.querySelector('#exitOverlay').hidden){
-    return;
-  }
-  const unknown=[{data:sunData,position:sunMesh.position},...bodies.map(body=>({data:body.data,position:body.group.position}))]
-    .filter(body=>!scannedBodies.has(body.data.id));
-  const target=unknown.reduce((best,body)=>{
-    const distance=shipPosition.distanceTo(body.position)-body.data.radius;
-    return distance<best.distance?{body,distance}:best;
-  },{body:null,distance:Infinity});
-  if(!target.body||target.distance>1500)return;
-  const offset=temp.copy(target.body.position).sub(shipPosition);
-  const targetYaw=Math.atan2(-offset.x,-offset.z);
-  const angle=Math.atan2(Math.sin(targetYaw-yaw),Math.cos(targetYaw-yaw));
-  const strength=THREE.MathUtils.clamp(1-target.distance/1500,0,1);
-  shipAudio.signalPulse(strength,Math.sin(angle));
-}
 
 function resize() {
   const width=document.querySelector('#app').clientWidth,height=document.querySelector('#app').clientHeight;
@@ -3408,7 +3114,10 @@ function revealFirstFrame(){
   }
 }
 
-function renderScene(){renderer.render(scene,introActive?titleCamera:camera);revealFirstFrame();}
+function renderScene(){
+  renderer.render(scene, introActive ? titleCamera : camera);
+  revealFirstFrame();
+}
 
 function animate() {
   if(disposed||graphicsLost)return;
@@ -3444,6 +3153,12 @@ function animate() {
   if(cabinActive){
     introEffectsDt+=dt;
     if(introEffectsDt>=.1){updateComet(introEffectsDt);updateSaturnRings(elapsed,introEffectsDt);introEffectsDt=0;}
+    if(autopilotTarget){
+      moveShip(dt,frameDelta);
+      cabinOrientation.setFromEuler(shipRotation);
+      shipMesh.quaternion.copy(cabinOrientation);
+      cabinHoldPosition.copy(shipPosition);
+    }
     const cabinTarget=parkedTarget;
     if(cabinTarget)shipPosition.copy(cabinTarget.group.position).add(parkedOffset);
     else shipPosition.copy(cabinHoldPosition);
@@ -3455,9 +3170,13 @@ function animate() {
     shipCabin.update(dt,modalOpen()||document.hidden);
     updateCabinUI();
     speedContext.clearRect(0,0,speedCanvas.width,speedCanvas.height);
-    shipAudio.update(0,0,true,false);
+    shipAudio.update(velocity.length(),boostAmount,!autopilotTarget,Boolean(autopilotTarget));
     if(!document.hidden){
-      shipCabin.render(renderer,scene,shipMesh,shipPosition,parkedTarget?.group.position??null,parkedTarget?.data.radius??0,cabinOrientation);
+      shipCabin.render(renderer,scene,shipMesh,shipPosition,parkedTarget?.group.position??null,parkedTarget?.data.radius??0,cabinOrientation,{
+        time:elapsed,bodies,target:autopilotTarget||parkedTarget,
+        mode:autopilotTarget?'AUTOPILOT':parkedTarget?'PARKED':'HOLD',
+        boost:boostAmount,speed:velocity.length(),alert:elapsed<impactFeedbackUntil?impactFeedbackText:''
+      });
       revealFirstFrame();
       capturePhoto();captureLogSnapshots();
     }
@@ -3481,7 +3200,6 @@ function animate() {
   }
   moveShip(dt,frameDelta);
   clearShipBodyOverlaps();
-  updateVoyageProgress();
   updateFlybyLog();
   const thrust=!introActive&&!introDive&&!returningToIntro&&(Boolean(autopilotTarget)||keys.has('KeyW')||keys.has('KeyS'));
   shipAudio.update(velocity.length(),boostAmount,Boolean(previewTarget),thrust);
@@ -3502,7 +3220,6 @@ await createSolarSystem();
 createShip();
 titleCamera.layers.set(titleLayer);
 setupStart();
-loadDiscoveries();
 buildPlanetList();
 selectPlanet('earth');
 loadNames();
@@ -3511,10 +3228,7 @@ setupLandingControls();
 setupAudioControls();
 setupDestinationToggle();
 setupFieldGuide();
-setupGameModes();
-setupVoyages();
-// Apply the saved mode after the discovery gate is active. This populates the
-// guide in free exploration while keeping unscanned worlds masked in Discovery.
+setupExploration();
 selectPlanet(selectedId);
 setupIntro();
 setupUpdates();

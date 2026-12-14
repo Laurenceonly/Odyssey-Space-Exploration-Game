@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 // Lightweight articulated suit: animation follows distance travelled, not key presses.
-export function createAstronaut() {
+export function createAstronaut({backpack=true}={}) {
   const root=new THREE.Group();root.name='astronaut';
   const pelvis=new THREE.Group();root.add(pelvis);
   const torso=new THREE.Group();torso.name='torso';pelvis.add(torso);
@@ -20,13 +20,15 @@ export function createAstronaut() {
   const capsule=(r,h)=>new THREE.CapsuleGeometry(r,h,5,12);
   part(capsule(.245,.32),white,torso,[0,1.19,0],[1.15,1,.8]);
   part(new THREE.SphereGeometry(.26,16,10),fabric,torso,[0,.92,0],[1,.55,.78]);
-  part(new THREE.BoxGeometry(.38,.43,.17),white,torso,[0,1.19,.26]);
-  const fieldPack=part(new RoundedBoxGeometry(.38,.39,.17,3,.035),fabric,torso,[0,1.18,.38]);fieldPack.name='field-backpack';
-  part(new RoundedBoxGeometry(.27,.18,.035,2,.015),white,torso,[0,1.10,.475]);
-  part(new THREE.BoxGeometry(.25,.018,.012),rubber,torso,[0,1.18,.498]);
-  part(new THREE.BoxGeometry(.045,.025,.015),orange,torso,[0,1.18,.507]);
-  part(new THREE.BoxGeometry(.3,.25,.03),rubber,torso,[0,1.2,.36]);
-  for(const x of [-.13,.13])part(capsule(.055,.29),fabric,torso,[x,1.2,.39]);
+  if(backpack){
+    part(new THREE.BoxGeometry(.38,.43,.17),white,torso,[0,1.19,.26]);
+    const fieldPack=part(new RoundedBoxGeometry(.38,.39,.17,3,.035),fabric,torso,[0,1.18,.38]);fieldPack.name='field-backpack';
+    part(new RoundedBoxGeometry(.27,.18,.035,2,.015),white,torso,[0,1.10,.475]);
+    part(new THREE.BoxGeometry(.25,.018,.012),rubber,torso,[0,1.18,.498]);
+    part(new THREE.BoxGeometry(.045,.025,.015),orange,torso,[0,1.18,.507]);
+    part(new THREE.BoxGeometry(.3,.25,.03),rubber,torso,[0,1.2,.36]);
+    for(const x of [-.13,.13])part(capsule(.055,.29),fabric,torso,[x,1.2,.39]);
+  }
   part(new THREE.BoxGeometry(.23,.2,.05),rubber,torso,[0,1.28,-.22]);
   part(new THREE.BoxGeometry(.13,.065,.015),glass,torso,[-.025,1.31,-.252]);
   for(const x of [-.065,0,.065])part(new THREE.SphereGeometry(.014,8,6),orange,torso,[x,1.23,-.255]);

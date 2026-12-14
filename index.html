@@ -21,19 +21,8 @@
           <div class="intro-menu-stack">
             <nav id="introMenu" class="intro-menu" aria-label="Main menu">
               <button id="resumeGameButton" class="intro-action" type="button" hidden>Continue</button>
-              <button id="newGameButton" class="intro-action" type="button" aria-controls="introModes" aria-expanded="false">New Game <span class="intro-chevron" aria-hidden="true"></span></button>
+              <button id="newGameButton" class="intro-action" type="button">Start flight</button>
               <button id="introSettingsButton" class="intro-action" type="button" aria-haspopup="dialog" aria-controls="settingsForm">Settings</button>
-            </nav>
-            <nav id="introModes" class="intro-menu" aria-label="Choose flight mode" aria-hidden="true" inert>
-              <button id="discoveryModeButton" class="intro-option" type="button" aria-labelledby="discoveryModeLabel" aria-describedby="discoveryModeDescription">
-                <svg class="intro-mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/></svg>
-                <span><strong id="discoveryModeLabel">Discovery</strong><small id="discoveryModeDescription">Scan worlds and a passing comet</small></span>
-              </button>
-              <button id="explorationModeButton" class="intro-option" type="button" aria-labelledby="explorationModeLabel" aria-describedby="explorationModeDescription">
-                <svg class="intro-mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.8 8.2-2.3 5.3-5.3 2.3 2.3-5.3Z"/></svg>
-                <span><strong id="explorationModeLabel">Exploration</strong><small id="explorationModeDescription">Travel and learn freely</small></span>
-              </button>
-              <button id="introBackButton" class="intro-back" type="button" aria-keyshortcuts="Escape">Back</button>
             </nav>
           </div>
         </div>
@@ -46,15 +35,6 @@
           <button id="openCredits" class="intro-footer-link" type="button" aria-haspopup="dialog" aria-controls="creditsDialog">Credits</button>
         </div>
       </section>
-
-      <dialog id="newDiscoveryDialog" class="updates-dialog intro-confirm" aria-labelledby="newDiscoveryTitle" aria-describedby="newDiscoveryDescription">
-        <h2 id="newDiscoveryTitle">Start a new Discovery game?</h2>
-        <p id="newDiscoveryDescription">This will replace your saved Discovery voyage and its progress.</p>
-        <form method="dialog">
-          <button value="cancel" type="submit" autofocus>Cancel</button>
-          <button value="start" type="submit">Start new game</button>
-        </form>
-      </dialog>
 
       <dialog id="updatesDialog" class="updates-dialog" aria-labelledby="updatesTitle">
         <header class="updates-header"><div><h2 id="updatesTitle">Update history</h2><p>What’s been added to Odyssey</p></div><button id="closeUpdates" class="intro-dialog-close" type="button" aria-label="Close update history"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
@@ -92,25 +72,17 @@
 
       <aside class="destination-panel panel" aria-label="Destinations">
         <div class="panel-kicker header-with-close">
-          <div class="destination-heading"><span>DESTINATIONS</span><span id="discoveryCount">0 / 11 SCANNED</span></div>
+          <div class="destination-heading"><span>DESTINATIONS</span></div>
           <button id="destinationsClose" class="panel-close" type="button" aria-label="Close destinations"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
         </div>
         <nav id="planetList" class="planet-list" aria-label="Planets"></nav>
-        <button id="voyagePanelButton" class="log-panel-button voyage-panel-button" type="button">Voyages</button>
       </aside>
       <button id="destinationsToggle" class="panel-toggle destinations-toggle" type="button" aria-controls="planetList" aria-expanded="false" aria-label="Show destinations" hidden><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM5 12C-6 22 24 12 22 7q-.5-1-5 0"/></svg>Destinations</button>
       <button id="logButton" class="panel-toggle log-toggle" type="button"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM4 19a2 2 0 0 1 2-2h13M8 3v14m3-10h5m-5 4h3"/></svg>Captain's log</button>
-      <button id="voyageButton" class="panel-toggle voyage-toggle" type="button"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM22 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM7 18h9a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h9"/></svg><span>Voyages</span></button>
 
-      <div id="crosshair" class="crosshair" aria-hidden="true"><span></span><span></span><i></i></div>
+      <div id="crosshair" class="crosshair" aria-hidden="true"></div>
       <div id="objectLabel" class="object-label" aria-live="polite"></div>
       <div id="scanFeedback" class="scan-feedback" hidden><strong id="scanTitle"></strong><p id="scanFact" role="status" hidden></p><span id="scanMeter" class="scan-meter" role="progressbar" aria-label="Scan progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="scanFill"></span></span></div>
-      <div id="unlockCinematic" class="unlock-cinematic" role="status" aria-live="polite" hidden>
-        <div class="unlock-bar unlock-bar-top" aria-hidden="true"></div>
-        <div class="unlock-focus" aria-hidden="true"></div>
-        <div class="unlock-copy"><strong id="unlockName"></strong><span id="unlockCount" class="unlock-count"></span><p id="unlockFact"></p></div>
-        <div class="unlock-bar unlock-bar-bottom" aria-hidden="true"></div>
-      </div>
 
       <aside id="fieldGuide" class="info-panel panel" aria-label="Selected destination">
         <button id="guideClose" class="panel-close" type="button" aria-label="Close planet info"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
@@ -155,7 +127,15 @@
           <button type="button" data-camera="chase" aria-pressed="true">Third person</button>
           <button id="enterCabin" type="button" aria-controls="cabinHud" aria-keyshortcuts="I" title="Walk inside your ship" hidden>Walk inside</button>
         </div>
-        <button id="leaveCabin" class="interior-control" type="button" aria-keyshortcuts="Escape" hidden>Flight view</button>
+        <button id="leaveCabin" class="interior-control" type="button" aria-keyshortcuts="Escape" aria-label="Return to flight" title="Return to flight (Esc)" hidden>
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 21l9-5 9 5Z"/></svg>
+        </button>
+        <button id="cabinLight" class="interior-control" type="button" aria-label="Cabin lighting" hidden>
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+          </svg>
+        </button>
         <button id="takePhoto" class="photo-trigger" type="button" aria-label="Take photo" aria-keyshortcuts="T" title="Photo (T)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM18.5 10h.01"/></svg></button>
       </footer>
 
@@ -184,10 +164,67 @@
       </section>
       <div id="photoFeedback" class="photo-feedback" role="status" aria-live="polite" hidden></div>
 
-      <div id="helpOverlay" class="help-overlay" hidden><div class="help-card" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><button id="closeHelp" class="help-close" type="button" aria-label="Close controls"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div class="manual-intro"><h2 id="helpTitle">Controls</h2><p>During manual flight or after an autopilot arrival, choose Walk inside beside the camera views, or press I. The ship stops and holds position while you explore. Use WASD to walk and mouse dragging or arrow keys to look. Walk through the open doorway to explore the cockpit. Press E near the pilot seat to take flight controls, or Escape to return to your flight view.</p><p>After landing on a planet or the Moon, use WASD to walk, drag with the mouse to look, J or Space to jump, press Space again in the air for one suit boost, Shift to run, and C to switch camera views. Follow the trail to the local landmark and hold R near its survey flag to scan it. In water, swim normally with your head up, or hold Shift while moving for a faster face-down stroke. Running and fast swimming share stamina; walk, swim normally or rest to recover. Space and J do not jump while swimming. On Earth, press M or choose Map to see your position and explored ground. You can walk, run, and jump with the map open; it follows you until you pan, and the recenter control resumes following. Coordinate editing stops movement, while Settings pauses play. Return to your parked ship and press E to board, then take off.</p></div><div class="help-grid"><div><span class="manual-keys"><kbd>W</kbd><kbd>S</kbd></span><span>Fly forward and back</span></div><div><span class="manual-keys"><kbd>A</kbd><kbd>D</kbd></span><span>Steer; reversed while backing up</span></div><div><span class="manual-keys"><kbd>Q</kbd><kbd>E</kbd></span><span>Pitch nose up and down</span></div><div><span class="manual-keys"><kbd>SHIFT</kbd><kbd>W</kbd></span><span>Boost forward</span></div><div><span class="manual-keys"><kbd>←</kbd><kbd>→</kbd></span><span>Alternate turn keys</span></div><div><span class="manual-keys"><kbd>C</kbd></span><span>Switch camera view</span></div><div><span class="manual-keys"><kbd>F</kbd></span><span>Aim the + at an object to show or close info</span></div><div><span class="manual-keys"><kbd>R</kbd></span><span>Hold while aiming nearby to scan an object</span></div><div><span class="manual-keys"><kbd>P</kbd></span><span>Autopilot to selected destination</span></div><div><span class="manual-keys"><kbd>L</kbd></span><span>Open captain's log</span></div><div><span class="manual-keys"><kbd>T</kbd></span><span>Take a photo for the gallery</span></div><div><span class="manual-keys"><kbd>ESC</kbd></span><span>Close this guide</span></div></div><p class="scale-note">In Discovery, listen for the signal pulse to find a nearby object to scan. In Exploration, try a Voyage from the Destinations panel. Planet sizes and distances are compressed for navigation.</p></div></div>
+      <div id="helpOverlay" class="help-overlay" hidden><div class="help-card" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><button id="closeHelp" class="help-close" type="button" aria-label="Close controls"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+          <h2 id="helpTitle">Controls</h2>
+          <div class="help-sections" role="group" aria-label="Control categories">
+            <button type="button" data-help="flight" aria-controls="help-flight">Flight</button>
+            <button type="button" data-help="cabin" aria-controls="help-cabin">Inside the ship</button>
+            <button type="button" data-help="surface" aria-controls="help-surface">Surface</button>
+          </div>
+          <section id="help-flight" aria-label="Flight" hidden>
+            <p>Open Destinations and choose Fly to. Pick another world to change course. Once parked at Earth, the Moon or Mars, choose Land in the Field Guide.</p>
+            <div class="help-grid">
+              <div><span class="manual-keys"><kbd>W / S</kbd></span><span>Forward / reverse</span></div>
+              <div><span class="manual-keys"><kbd>A / D</kbd></span><span>Turn left / right</span></div>
+              <div><span class="manual-keys"><kbd>Q / E</kbd></span><span>Pitch up / down</span></div>
+              <div><span class="manual-keys"><kbd>Shift + W</kbd></span><span>Boost</span></div>
+              <div><span class="manual-keys"><kbd>Drag</kbd></span><span>Steer or rotate preview</span></div>
+              <div><span class="manual-keys"><kbd>P</kbd></span><span>Start or cancel autopilot</span></div>
+              <div><span class="manual-keys"><kbd>C</kbd></span><span>Change view</span></div>
+              <div><span class="manual-keys"><kbd>F</kbd></span><span>Show or hide target info</span></div>
+              <div><span class="manual-keys"><kbd>I</kbd></span><span>Walk inside</span></div>
+              <div><span class="manual-keys"><kbd>Hold R</kbd></span><span>Scan a landmark</span></div>
+              <div><span class="manual-keys"><kbd>L / T</kbd></span><span>Log / photo</span></div>
+              <div><span class="manual-keys"><kbd>Esc</kbd></span><span>Leave preview or open exit menu</span></div>
+            </div>
+          </section>
+          <section id="help-cabin" aria-label="Inside the ship" hidden>
+            <p>The ship holds position during manual flight. Autopilot stays on while you walk or rest. The right cockpit screen returns you to flight controls.</p>
+            <div class="help-grid">
+              <div><span class="manual-keys"><kbd>WASD</kbd></span><span>Walk</span></div>
+              <div><span class="manual-keys"><kbd>Shift</kbd></span><span>Walk faster</span></div>
+              <div><span class="manual-keys"><kbd>Drag</kbd></span><span>Look around</span></div>
+              <div><span class="manual-keys"><kbd>Arrows</kbd></span><span>Look around</span></div>
+              <div><span class="manual-keys"><kbd>Click</kbd></span><span>Use a light switch or console</span></div>
+              <div><span class="manual-keys"><kbd>E</kbd></span><span>Interact with the object in view</span></div>
+              <div><span class="manual-keys"><kbd>Click</kbd></span><span>Sit on the bench or pilot chair</span></div>
+              <div><span class="manual-keys"><kbd>Click</kbd></span><span>Lie down on the bed</span></div>
+              <div><span class="manual-keys"><kbd>Space</kbd></span><span>Sleep while in bed</span></div>
+              <div><span class="manual-keys"><kbd>E</kbd></span><span>Wake up or stand</span></div>
+              <div><span class="manual-keys"><kbd>E</kbd></span><span>Stand and flush in the washroom</span></div>
+              <div><span class="manual-keys"><kbd>Esc</kbd></span><span>Get up or return to flight</span></div>
+            </div>
+          </section>
+          <section id="help-surface" aria-label="Surface" hidden>
+            <p>Choose Explore after landing. Follow the trail to a survey flag, then return to the ship to board and take off. On Earth, swimming starts automatically in deep water.</p>
+            <div class="help-grid">
+              <div><span class="manual-keys"><kbd>WASD</kbd></span><span>Move</span></div>
+              <div><span class="manual-keys"><kbd>Drag</kbd></span><span>Look around</span></div>
+              <div><span class="manual-keys"><kbd>Shift</kbd></span><span>Run or swim faster</span></div>
+              <div><span class="manual-keys"><kbd>Space / J</kbd></span><span>Jump, then press again to boost</span></div>
+              <div><span class="manual-keys"><kbd>Hold R</kbd></span><span>Scan a survey flag</span></div>
+              <div><span class="manual-keys"><kbd>C</kbd></span><span>Change view</span></div>
+              <div><span class="manual-keys"><kbd>B</kbd></span><span>Open backpack</span></div>
+              <div><span class="manual-keys"><kbd>H</kbd></span><span>Equip or stow hoverboard</span></div>
+              <div><span class="manual-keys"><kbd>M</kbd></span><span>Earth map</span></div>
+              <div><span class="manual-keys"><kbd>E</kbd></span><span>Board near your ship</span></div>
+              <div><span class="manual-keys"><kbd>L / T</kbd></span><span>Log / photo</span></div>
+              <div><span class="manual-keys"><kbd>Esc</kbd></span><span>Close a panel or open exit menu</span></div>
+            </div>
+          </section>
+          <p class="scale-note">Planet sizes and distances are compressed for navigation.</p></div></div>
       <div id="logOverlay" class="help-overlay" hidden><section class="log-card" role="dialog" aria-modal="true" aria-labelledby="logTitle"><div class="header-with-close"><div class="log-heading"><h2 id="logTitle">Captain's log</h2><span id="logCount" class="log-count" hidden></span></div><button id="closeLog" class="help-close" type="button" aria-label="Close captain's log"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="log-tabs" role="tablist" aria-label="Captain's log sections"><button id="logTab" type="button" role="tab" aria-selected="true" aria-controls="logEntries">Flight log</button><button id="photosTab" type="button" role="tab" aria-selected="false" aria-controls="photoEntries">Photo gallery</button></div><div id="logEntries" class="log-entries" role="tabpanel" aria-labelledby="logTab"></div><div id="photoEntries" class="photo-entries" role="tabpanel" aria-labelledby="photosTab" hidden></div></section></div>
       <div id="photoViewer" class="photo-viewer" hidden><section class="photo-viewer-card" role="dialog" aria-modal="true" aria-labelledby="photoViewerTitle"><div class="header-with-close"><div class="photo-viewer-heading"><strong id="photoViewerTitle"></strong><span id="photoViewerDate"></span></div><button id="closePhotoViewer" class="help-close" type="button" aria-label="Close photo"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><img id="photoViewerImage" alt="Saved space photograph" /><a id="photoViewerDownload" download>Download</a></section></div>
-      <div id="voyageOverlay" class="help-overlay" hidden><section class="voyage-card" role="dialog" aria-modal="true" aria-labelledby="voyageTitle"><button id="closeVoyages" class="help-close" type="button" aria-label="Close voyages"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><h2 id="voyageTitle">Voyages</h2><p class="voyage-intro">Fly a route manually or use autopilot. Leave a voyage at any time.</p><div id="voyageRoutes" class="voyage-routes"></div><div id="voyageProgress" class="voyage-progress" hidden><p id="voyageStatus"></p><div id="voyageStops" class="voyage-stops"></div><div class="voyage-actions"><button id="voyageNext" type="button">Fly to next stop</button><button id="voyageEnd" type="button">End voyage</button></div></div></section></div>
       <div id="settingsOverlay" class="help-overlay" hidden>
         <form id="settingsForm" class="help-card settings-card" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
           <button id="closeSettings" class="help-close" type="button" aria-label="Close settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
@@ -246,7 +283,7 @@
         <div class="loading-copy">
           <div class="eclipse" aria-hidden="true">
             <canvas id="corona" width="768" height="768"></canvas>
-            <div class="eclipse-shade"><i></i><i></i></div>
+            <div class="eclipse-shade"></div>
           </div>
           <progress id="loadingProgress" max="100" value="0" aria-label="Solar system loading progress"></progress>
           <p id="loadingStatus" role="status" aria-live="polite">Preparing your voyage…</p>

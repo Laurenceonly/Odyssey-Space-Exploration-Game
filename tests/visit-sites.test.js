@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getVisitSite,visitSites,visitTerrainHeight,visitRadius,visitFeaturePosition,canStartVisit } from '../src/visit-sites.js';
+import { landingSite, getVisitSite,visitSites,visitTerrainHeight,visitRadius,visitFeaturePosition,canStartVisit } from '../src/visit-sites.js';
 import { stepAstronaut } from '../src/earth-physics.js';
 import {terrainHeight as earthHeight,walkableAt as earthWalkable} from '../src/earth-physics.js';
 
@@ -67,4 +67,8 @@ test('Earth fallen wood rests against the terrain at both ends',async()=>{
   const group=buildSurveyBeacon({scene,site:getVisitSite('earth'),terrainHeight:earthHeight,mesh,material:color=>new THREE.MeshStandardMaterial({color}),obstacles:[]});scene.updateMatrixWorld(true);
   for(const name of ['fallen-log','fallen-twig']){const wood=group.getObjectByName(name),vertices=wood.geometry.attributes.position,half=wood.geometry.parameters.height/2;for(const sign of [-1,1]){let minimum=Infinity;for(let i=0;i<vertices.count;i++){if(Math.abs(vertices.getY(i)-sign*half)>.0001)continue;const p=new THREE.Vector3().fromBufferAttribute(vertices,i).applyMatrix4(wood.matrixWorld);minimum=Math.min(minimum,p.y-earthHeight(p.x,p.z));}assert.ok(minimum<=.08&&minimum>=-.16,name+' endpoint must rest at ground level; clearance '+minimum);}}
   scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
+});
+
+test('only Earth, Moon and Mars offer a landing',()=>{
+  for(const id of [...Object.keys(visitSites),'comet','sun'])assert.equal(Boolean(landingSite(id)),['earth','moon','mars'].includes(id));
 });

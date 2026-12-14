@@ -437,6 +437,12 @@ export function createShipAudio({deferMusic=false}={}) {
     source.connect(level);level.connect(master);source.start(now,offset);source.stop(now+duration+.01);
     source.onended=()=>{source.disconnect();level.disconnect();};return true;
   }
+  function cabinStep(left) {
+    if(!context||!enabled||context.state!=='running')return;
+    const now=context.currentTime;
+    playImpactNoise(now,.125,'lowpass',left?225:245,.045,.009);
+    playImpactNoise(now+.024,.065,'bandpass',850,.012);
+  }
   function surfaceMotion({distance=0,grounded=false,swimming=false,wading=false,inWater=false,running=false,fastSwimming=false,jumped=false,boosted=false,landed=false,enteredWater=false}={}) {
     if(!context||!enabled||context.state!=='running')return;
     const now=context.currentTime;
@@ -508,5 +514,5 @@ export function createShipAudio({deferMusic=false}={}) {
     setTimeout(()=>panner.disconnect(),1000);
   }
 
-  return {start,startMusic,dispose,loadSurfaceSamples,isRunning,isPlaying,onStateChange(listener){stateListeners.add(listener);listener();return()=>stateListeners.delete(listener);},setEnabled,setMusicVolume,getMusicVolume:()=>Math.round(musicVolume*100),setMusicSelection,nextTrack(){earthMusic=false;const id=playlistTrackIds[(playlistTrackIds.indexOf(pendingTrackId||activeTrackId)+1)%playlistTrackIds.length];if(musicSelection==='playlist'){changeTrack(id);return id;}return setMusicSelection(id);},getPendingTrackName:()=>musicTracks.find(track=>track.id===pendingTrackId)?.name.split(' · ')[0]||null,getMusicSelection:()=>musicSelection,getActiveTrackName:()=>musicTracks.find(track=>track.id===audibleTrackId())?.name.split(' · ')[0]||'Odyssey',update,signalPulse,cue,asteroidImpact,surfaceMotion,setEarthWind,setHoverboardSound,enterEarthMusic,leaveEarthMusic,isEnabled:()=>enabled,isSupported:()=>Boolean(AudioContextClass)};
+  return {start,startMusic,dispose,loadSurfaceSamples,isRunning,isPlaying,onStateChange(listener){stateListeners.add(listener);listener();return()=>stateListeners.delete(listener);},setEnabled,setMusicVolume,getMusicVolume:()=>Math.round(musicVolume*100),setMusicSelection,nextTrack(){earthMusic=false;const id=playlistTrackIds[(playlistTrackIds.indexOf(pendingTrackId||activeTrackId)+1)%playlistTrackIds.length];if(musicSelection==='playlist'){changeTrack(id);return id;}return setMusicSelection(id);},getPendingTrackName:()=>musicTracks.find(track=>track.id===pendingTrackId)?.name.split(' · ')[0]||null,getMusicSelection:()=>musicSelection,getActiveTrackName:()=>musicTracks.find(track=>track.id===audibleTrackId())?.name.split(' · ')[0]||'Odyssey',update,signalPulse,cue,asteroidImpact,cabinStep,surfaceMotion,setEarthWind,setHoverboardSound,enterEarthMusic,leaveEarthMusic,isEnabled:()=>enabled,isSupported:()=>Boolean(AudioContextClass)};
 }

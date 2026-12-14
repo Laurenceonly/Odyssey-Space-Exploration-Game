@@ -1,6 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cabinLayout, cabinPositionClear, moveCabinWalker, nearCabinCockpit, windowRenderSize } from '../src/cabin-physics.js';
+import { cabinLayout, cabinPositionClear, cabinRoomName, moveCabinWalker, nearCabinCockpit, windowRenderSize } from '../src/cabin-physics.js';
+
+test('aft doors connect both rooms without allowing movement through walls or furniture', () => {
+  const player = { x: 0, z: cabinLayout.quarters.doorZ };
+  assert.equal(cabinRoomName(player), 'Observation deck');
+  for (const direction of [-1, 1]) {
+    for (let i=0; i<120; i++) moveCabinWalker(player,0,direction,0,.05);
+    assert.equal(cabinRoomName(player), direction < 0 ? 'Sleeping quarters' : 'Washroom');
+    assert.ok(cabinPositionClear(player.x,player.z));
+    assert.ok(Math.abs(player.x) < (direction < 0 ? 4.82 : 5.44));
+    assert.equal(cabinPositionClear(direction*2.9,3.3),false);
+    assert.equal(cabinPositionClear(direction*4,2.6),false);
+  }
+});
 
 test('interior walking stays inside both rooms during long frames and rotated movement', () => {
   for (let heading = 0; heading < Math.PI * 2; heading += .2) {
@@ -8,7 +21,7 @@ test('interior walking stays inside both rooms during long frames and rotated mo
     for (let i = 0; i < 500; i++) moveCabinWalker(p, 1, 1, heading, 1, 2.3);
     assert.ok(cabinPositionClear(p.x, p.z));
     assert.ok(p.z >= cabinLayout.cockpit.front + cabinLayout.playerRadius);
-    assert.ok(p.z <= cabinLayout.halfDepth - cabinLayout.playerRadius);
+    assert.ok(p.z <= cabinLayout.aft - cabinLayout.playerRadius);
   }
 });
 
@@ -68,4 +81,11 @@ test('oversized window renders retain aspect ratio within GPU and pixel limits',
 
 test('hidden or empty canvas dimensions remain finite for the window target',()=>{
   assert.deepEqual(windowRenderSize(0,0),{width:1,height:1});
+});
+
+test('footsteps follow actual travel and stop against the pilot chair',()=>{
+  const p={x:0,y:1.65,z:-4.4};
+  assert.equal(moveCabinWalker(p,1,0,0,.05),0);
+  assert.ok(moveCabinWalker(p,0,1,0,.05)>0);
+  assert.equal(p.y,cabinLayout.eyeHeight);
 });

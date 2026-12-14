@@ -1,4 +1,4 @@
-// Render the corona once. Two sliding shadows reveal it as the scene loads.
+// Render the corona once. One continuous arc reveals it as the scene loads.
 export function paintCorona(canvas) {
   const ctx=canvas.getContext('2d');
   if(!ctx)return;

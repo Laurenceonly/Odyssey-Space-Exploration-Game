@@ -10,6 +10,7 @@ import { createHoverboard } from './hoverboard.js';
 import { createEarthFlowers } from './earth-flowers.js';
 import { createEarthGrass } from './earth-grass.js';
 import { createLandingGear } from './landing-gear.js';
+import { flightScale } from './flight-scale.js';
 import { createSurfaceScanner } from './surface-scanner.js';
 
 import { getVisitSite, visitFeaturePosition, visitRadius, visitTerrainHeight, surveyRouteDistance } from './visit-sites.js';
@@ -294,17 +295,19 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
   const wake=isEarth?createSwimWake(scene,surfaceWater):null;
   const landedShip=ship.clone(true);
   landedShip.name='landed-ship';
-  landedShip.rotation.set(0,0,0);landedShip.scale.setScalar(2);
-  // Surface metres keep the original astronaut-sized hull and lighting.
-  const hullLight=landedShip.getObjectByName('ship-hull-light');
-  if(hullLight){hullLight.intensity=18;hullLight.distance=9;}
+  const shipScale=flightScale.surfaceShip;
+  landedShip.rotation.set(0,0,0);
+  landedShip.scale.setScalar(shipScale);
   landedShip.visible=false;
   landedShip.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
   scene.add(landedShip);
   const landingGear=createLandingGear();landedShip.add(landingGear.root);
   const restingHeight=terrainHeight(0,4)+landingGear.groundOffset*landedShip.scale.y;
   let touchdownAt=-Infinity;
-  obstacles.push({x:0,z:4,radius:3.5},{x:-3.1,z:5,radius:1.2},{x:3.1,z:5,radius:1.2});
+  // Match the three deployed feet. The raised wings leave room to walk underneath.
+  const supports=[{x:0,z:4-1.7*shipScale,radius:.88}];
+  for(const side of [-1,1])supports.push({x:side*1.12*shipScale,z:4+1.03*shipScale,radius:1});
+  obstacles.push({x:0,z:4,radius:.89*shipScale},...supports);
   const rig=createAstronaut(),astronaut=rig.root;scene.add(astronaut);
   const wrist=astronaut.getObjectByName('left-elbow');
   function fitProjector(){
@@ -504,7 +507,7 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
     if(valid){
       const saved=resume.position;
       Object.assign(body,{x:saved.x,y:saved.y,z:saved.z,vy:saved.vy,vx:0,vz:0,grounded:saved.grounded===true,swimming:saved.swimming===true,wading:saved.wading===true,boostReady:saved.boostReady===true,swimStamina:Number.isFinite(saved.swimStamina)?THREE.MathUtils.clamp(saved.swimStamina,0,1):1,swimExhausted:saved.swimExhausted===true});
-      if(isEarth){
+      if(isEarth || supports.some(o=>Math.hypot(body.x-o.x,body.z-o.z)<o.radius+.35)){
         const restored=clearEarthResumePosition(body.x,body.z,(x,z)=>!earthWalkable(x,z,obstacles,Math.max(body.y,terrainHeight(x,z))));
         if(restored.x!==body.x||restored.z!==body.z){
           body.x=restored.x;body.z=restored.z;body.y=terrainHeight(body.x,body.z);body.vy=0;
@@ -636,8 +639,8 @@ export function createEarthSurface({ ship, keys, onExit, onEvent, onMotion=()=>{
       camera.rotation.set(-orbitPitch,orbitYaw,0,'YXZ');
       desiredQuaternion.copy(camera.quaternion);
     }else{
-      const distance=walking?5.6:18;
-      const elevation=walking?Math.tan(orbitPitch)*distance+.55:5+orbitPitch*8;
+      const distance=walking?5.6:9*shipScale;
+      const elevation=walking?Math.tan(orbitPitch)*distance+.55:(2.5+orbitPitch*4)*shipScale;
       focus.set(walking?body.x:0,walking?body.y+1.25:landedShip.position.y+.5,walking?body.z:4);
       desiredCamera.copy(focus).add(new THREE.Vector3(Math.sin(orbitYaw)*distance,elevation,Math.cos(orbitYaw)*distance));
       desiredCamera.y=Math.max(desiredCamera.y,terrainHeight(desiredCamera.x,desiredCamera.z)+.8);

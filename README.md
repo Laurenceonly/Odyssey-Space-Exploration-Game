@@ -10,9 +10,8 @@ I built Odyssey so my brother could learn about the solar system by exploring it
 
 ## What you can explore
 
-- **Discovery** gives you a sky full of unidentified destinations. Aim at a world and hold **R** to identify it and add it to your Field Guide.
-- **Exploration** gives you the full destination list from launch. Fly past the Moon, set a course for Jupiter with autopilot, or follow a guided Voyage.
-- **Surface visits** let you land on all eight planets and the Moon. Follow survey flags to local landmarks, or take the hoverboard through Earth's grasslands.
+- **Exploration** gives you the full destination list from launch. Fly past the Moon, set a course for Jupiter with autopilot, or choose your own route.
+- **Surface visits** let you land on Earth, the Moon and Mars. Follow survey flags to local landmarks, or take the hoverboard through Earth's grasslands.
 - **Your ship** has a walkable cabin and cockpit with live views through the windows. Discoveries, encounters, and photos are saved in your browser.
 
 ## Where Odyssey is headed
@@ -27,11 +26,15 @@ I'm planning to grow Odyssey into a bigger exploration game, with more places to
 | **A / D** | Turn left or right |
 | **Q / E** | Pitch up or down |
 | **Shift + W** | Boost |
-| **C** | Switch between first-person and third-person views |
+| **C** | Switch between first-person and exterior views |
 | **F** | Open or close the Field Guide for the target in view |
 | **P** | Engage or cancel autopilot for the selected destination |
-| **I** | Enter the ship cabin |
+| **I** | Walk inside, including during autopilot |
+| **E** | Use the switch or console in view, sit or stand, or take the pilot seat |
+| **Space** | Sleep while lying in bed. Press E to wake up and E again to stand |
 | **L / T** | Open the Captain's Log / take a photo |
+
+Open **Destinations** and select a world to see its Field Guide. Choose **Fly to** to engage autopilot or change course. Press **P** to cancel. Once parked at Earth, the Moon or Mars, choose **Land** separately.
 
 Open **?** in the game for the full control reference. On Earth, press **M** for the map, **B** for your backpack, and **H** to equip or stow the hoverboard.
 
