@@ -1,7 +1,7 @@
 import {createRenderScale,sceneRenderPixelRatio} from './render-scale.js';
 import {createFrameRateMeter} from './frame-rate.js';
 import {createEarthMap} from './earth-map.js';
-import { setLoadingProgress, setLoadingFailure } from './loading-screen.js';
+import { setLoadingProgress, setLoadingFailure, revealScene } from './loading-screen.js';
 import * as THREE from 'three';
 import { gameUpdates } from './game-updates.js';
 import { createAutopilotProgress } from './autopilot-progress.js';
@@ -31,7 +31,6 @@ const canvas = document.querySelector('#universe');
 const speedCanvas = document.querySelector('#speedFx');
 const speedContext = speedCanvas.getContext('2d');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.25 : 1.8));
 let shadowsEnabled=true;
 try{shadowsEnabled=localStorage.getItem('odyssey-shadows-enabled')!=='off';}catch{}
 renderer.shadowMap.enabled=shadowsEnabled;
@@ -55,7 +54,39 @@ function updateGraphicsQualityHint(){
   document.getElementById('graphicsQualityHint').textContent=descriptions[renderScale.quality]+' Applies immediately; saved in this browser.';
 }
 function scenePixelRatio(){return sceneRenderPixelRatio({width:innerWidth,height:innerHeight,pixelRatio:window.devicePixelRatio||1,coarse:matchMedia('(pointer: coarse)').matches,quality:renderScale.quality,scale:renderScale.value});}
-const shipAudio = createShipAudio();
+const shipAudio = createShipAudio({deferMusic:true});
+let graphicsLost=false,disposed=false,animationFrame=0;
+const loadingScreen=document.getElementById('loadingScreen');
+const loadingStatus=document.getElementById('loadingStatus');
+canvas.addEventListener('webglcontextlost',event=>{
+  event.preventDefault();
+  if(disposed)return;
+  graphicsLost=true;
+  cancelAnimationFrame(animationFrame);
+  loadingScreen.hidden=false;
+  loadingScreen.classList.remove('revealing');
+  loadingScreen.classList.add('recovering');
+  loadingStatus.textContent='Graphics interrupted. Restoring the scene…';
+});
+canvas.addEventListener('webglcontextrestored',()=>{
+  if(disposed||!graphicsLost)return;
+  graphicsLost=false;
+  loadingScreen.classList.remove('recovering');
+  // Three has rebuilt the context. A load still in progress owns its first frame.
+  if(!firstFrameRendered||loadingScreen.classList.contains('failed'))return;
+  clock.getDelta();
+  animate();
+  revealScene(loadingScreen);
+});
+window.addEventListener('pagehide',event=>{
+  // Back/forward cache entries must be able to resume the same scene.
+  if(event.persisted)return;
+  disposed=true;
+  cancelAnimationFrame(animationFrame);
+  shipAudio.dispose();
+  renderer.dispose();
+  renderer.forceContextLoss();
+});
 const shipPosition = new THREE.Vector3();
 const shipRotation = new THREE.Euler(0, 0, 0, 'YXZ');
 const worldUp = new THREE.Vector3(0,1,0);
@@ -306,6 +337,7 @@ function openLandingSite(resume=null) {
   keys.clear();resetMouseLook();velocity.set(0,0,0);boostAmount=0;discoveryDrift=false;
   endUnlockCinematic(true);saveFlightState();
   surfaceEntryPending=true;
+  shipAudio.loadSurfaceSamples();
   const curtain=document.getElementById('sceneCurtain');curtain.classList.add('covered');
   window.setTimeout(()=>{
     try{
@@ -388,7 +420,9 @@ function sampleNoise(field,u,v) {
   return THREE.MathUtils.lerp(a,b,fy);
 }
 
-function surfaceTexture(planet) {
+const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+
+async function surfaceTexture(planet) {
   const surface = document.createElement('canvas');
   surface.width = planet.id==='mercury'?1536:768;
   surface.height = surface.width/2;
@@ -398,7 +432,13 @@ function surfaceTexture(planet) {
   const seed=Number(planet.seed??planet.index);
   const fields=[noiseField(6,4,seed),noiseField(14,8,seed+11),noiseField(32,16,seed+23),noiseField(70,34,seed+37)];
   const cloudFields=[noiseField(10,5,seed+91),noiseField(34,16,seed+103)];
+  // Yield between scanlines on slower machines so the loader keeps painting.
+  let yieldAt=performance.now()+7;
   for (let y=0;y<surface.height;y++) {
+    if(y%8===0&&performance.now()>=yieldAt){
+      await nextFrame();
+      yieldAt=performance.now()+7;
+    }
     const lat = y / surface.height;
     for (let x=0;x<surface.width;x++) {
       const lon = x / surface.width;
@@ -793,7 +833,7 @@ function createStars() {
   scene.add(new THREE.Points(geometry,material));
 }
 
-function createAsteroidBelt() {
+async function createAsteroidBelt() {
   const variants=3;
   const countPerVariant=100;
   const dummy=new THREE.Object3D();
@@ -807,7 +847,8 @@ function createAsteroidBelt() {
       positions.setXYZ(vertex,x*roughness,y*roughness,z*roughness);
     }
     geometry.computeVertexNormals();
-    const texture=surfaceTexture({...moonData,seed:50+variant,base:[133,126,115]});
+    const texture=await surfaceTexture({...moonData,seed:50+variant,base:[133,126,115]});
+    setLoadingProgress(18*(variant+1)/variants);
     const material=new THREE.MeshStandardMaterial({map:texture,bumpMap:texture,bumpScale:.12,color:0xffffff,roughness:1,metalness:0,flatShading:true});
     const mesh=new THREE.InstancedMesh(geometry,material,countPerVariant);
     mesh.frustumCulled=false;
@@ -1013,18 +1054,16 @@ function updateIdleShip(elapsed,dt) {
   });
 }
 
-function createSolarSystem() {
+async function createSolarSystem() {
   createStars();
   scene.add(new THREE.AmbientLight(0xb5d0e8, .09));
   // Distances are compressed for play: preserve readable sunlight throughout
   // the system while keeping a single correct light direction and terminator.
   const sunlight=new THREE.PointLight(0xfff4e8,3.4,0,0);
   sunlight.position.set(0,0,0);scene.add(sunlight);
-  const sunSurface=surfaceTexture(sunData);
-  planetSurfaces.set('sun',sunSurface.image);
-  sunMesh=new THREE.Mesh(new THREE.SphereGeometry(sunRadius,64,40),new THREE.MeshBasicMaterial({map:sunSurface,toneMapped:false}));
+  sunMesh=new THREE.Mesh(new THREE.SphereGeometry(sunRadius,64,40),new THREE.MeshBasicMaterial({toneMapped:false}));
   sunMesh.userData.id='sun';sunMesh.userData.name='Sun';sunMesh.userData.radius=sunRadius;
-  applyPlanetSurface(sunMesh,'sun',image=>updatePlanetSurface('sun',image));
+  applyPlanetSurface(sunMesh,'sun',image=>updatePlanetSurface('sun',image),()=>surfaceTexture(sunData));
   scene.add(sunMesh);clickableMeshes.push(sunMesh);
   scene.add(makeGlow('255,151,59',175,.4));
   scene.add(makeGlow('255,207,112',90,.48));
@@ -1036,14 +1075,12 @@ function createSolarSystem() {
   }
   const asteroidGeo=new THREE.BufferGeometry();asteroidGeo.setAttribute('position',new THREE.Float32BufferAttribute(asteroidPositions,3));
   scene.add(new THREE.Points(asteroidGeo,new THREE.PointsMaterial({color:0x8b958f,size:.4,transparent:true,opacity:.6})));
-  createAsteroidBelt();
+  await createAsteroidBelt();
   planets.forEach((planet)=>{
     makeOrbit(planet.orbit*worldScale);
     const group=new THREE.Group();
-    const surface=surfaceTexture(planet);
-    planetSurfaces.set(planet.id,surface.image);
-    const mesh=new THREE.Mesh(new THREE.SphereGeometry(planet.radius,80,56),new THREE.MeshStandardMaterial({map:surface,roughness:planet.id==='earth'?.72:1,metalness:0}));
-    applyPlanetSurface(mesh,planet.id,image=>updatePlanetSurface(planet.id,image));
+    const mesh=new THREE.Mesh(new THREE.SphereGeometry(planet.radius,80,56),new THREE.MeshStandardMaterial({roughness:planet.id==='earth'?.72:1,metalness:0}));
+    applyPlanetSurface(mesh,planet.id,image=>updatePlanetSurface(planet.id,image),()=>surfaceTexture(planet));
     const axialTilt={mercury:.0006,venus:3.096,earth:.409,mars:.439,jupiter:.055,saturn:.466,uranus:1.706,neptune:.494}[planet.id];
     if(['saturn','uranus'].includes(planet.id))group.rotation.z=axialTilt;
     else mesh.rotation.z=axialTilt;
@@ -1053,15 +1090,16 @@ function createSolarSystem() {
     group.add(mesh);
     let clouds=null;
     if(planet.id==='earth') {
-      clouds=new THREE.Mesh(new THREE.SphereGeometry(planet.radius*1.018,80,56),new THREE.MeshStandardMaterial({map:earthCloudTexture(),transparent:true,depthWrite:false,roughness:1,opacity:.86}));
+      clouds=new THREE.Mesh(new THREE.SphereGeometry(planet.radius*1.018,80,56),new THREE.MeshStandardMaterial({transparent:true,depthWrite:false,roughness:1,opacity:.86}));
       clouds.rotation.z=axialTilt;
       group.add(clouds);
       loadPlanetTexture('earth_clouds',texture=>{
-        const fallback=clouds.material.map;
-        clouds.material.map=null;clouds.material.alphaMap=texture;
-        texture.colorSpace=THREE.NoColorSpace;clouds.material.needsUpdate=true;
-        fallback?.dispose();
-      },{data:true});
+        clouds.material.alphaMap=texture;
+        clouds.material.needsUpdate=true;
+      },{data:true,onError:()=>{
+        clouds.material.map=earthCloudTexture();
+        clouds.material.needsUpdate=true;
+      }});
       applyEarthNightLights(mesh);
       group.add(createAtmosphere(planet.radius,0x6cbdff,.7));
       const lunarOrbit=new THREE.Mesh(new THREE.RingGeometry(moonOrbitRadius-.02,moonOrbitRadius+.02,128),new THREE.MeshBasicMaterial({color:0x76909b,transparent:true,opacity:.24,side:THREE.DoubleSide,depthWrite:false}));
@@ -1077,10 +1115,8 @@ function createSolarSystem() {
     clickableMeshes.push(mesh);
     if(planet.id==='earth') {
       const moonGroup=new THREE.Group();
-      const moonSurface=surfaceTexture(moonData);
-      planetSurfaces.set(moonData.id,moonSurface.image);
-      const moonMesh=new THREE.Mesh(new THREE.SphereGeometry(moonData.radius,40,28),new THREE.MeshStandardMaterial({map:moonSurface,roughness:1}));
-      applyPlanetSurface(moonMesh,'moon',image=>updatePlanetSurface('moon',image));
+      const moonMesh=new THREE.Mesh(new THREE.SphereGeometry(moonData.radius,40,28),new THREE.MeshStandardMaterial({roughness:1}));
+      applyPlanetSurface(moonMesh,'moon',image=>updatePlanetSurface('moon',image),()=>surfaceTexture(moonData));
       moonMesh.userData.name='Moon';moonMesh.userData.id='moon';moonMesh.userData.radius=moonData.radius;
       moonGroup.add(moonMesh);
       moonGroup.position.copy(group.position).add(new THREE.Vector3(moonOrbitRadius,0,0));
@@ -1091,7 +1127,8 @@ function createSolarSystem() {
     }
   });
   const cometGroup=new THREE.Group();
-  const cometSurface=surfaceTexture(cometData);
+  const cometSurface=await surfaceTexture(cometData);
+  setLoadingProgress(24);
   planetSurfaces.set('comet',cometSurface.image);
   const nucleusGeometry=new THREE.IcosahedronGeometry(cometData.radius,2);
   const vertices=nucleusGeometry.getAttribute('position');
@@ -1768,9 +1805,10 @@ function setCameraMode(mode) {
 }
 
 function updatePlanetSurface(id,image) {
+  // This copy is sampled only for 96px menu icons. Keep the full map on the GPU.
   const surface=document.createElement('canvas');
-  surface.width=image.width;surface.height=image.height;
-  surface.getContext('2d').drawImage(image,0,0);
+  surface.width=512;surface.height=256;
+  surface.getContext('2d').drawImage(image,0,0,surface.width,surface.height);
   planetSurfaces.set(id,surface);
   const row=document.querySelector(`.planet-row[data-id="${id}"]`);
   const planet=destinations.find(item=>item.id===id);
@@ -3206,9 +3244,9 @@ function updateSignal() {
 
 function resize() {
   const width=document.querySelector('#app').clientWidth,height=document.querySelector('#app').clientHeight;
-  renderer.setSize(width,height,false);
+  if(!width||!height||disposed||graphicsLost)return;
   const pixelRatio=scenePixelRatio();
-  renderer.setPixelRatio(pixelRatio);
+  renderer.setDrawingBufferSize(width,height,pixelRatio);
   speedCanvas.width=Math.round(width*pixelRatio);
   speedCanvas.height=Math.round(height*pixelRatio);
   speedContext.setTransform(pixelRatio,0,0,pixelRatio,0,0);
@@ -3249,7 +3287,8 @@ function revealFirstFrame(){
 function renderScene(){renderer.render(scene,camera);revealFirstFrame();}
 
 function animate() {
-  requestAnimationFrame(animate);
+  if(disposed||graphicsLost)return;
+  animationFrame=requestAnimationFrame(animate);
   const fps=frameRateMeter.tick(performance.now(),document.hidden);
   if(fps!==null)fpsValue.textContent=String(fps);
   const nextRenderScale=renderScale.tick(performance.now(),Boolean(earthSurface?.active)&&!document.hidden&&!blockingModalOpen()&&!earthSurface.factOpen);
@@ -3334,7 +3373,7 @@ function animate() {
 }
 
 let firstFrameRendered=false;
-createSolarSystem();
+await createSolarSystem();
 createShip();
 setupStart();
 loadDiscoveries();
@@ -3360,22 +3399,16 @@ window.addEventListener('pagehide',saveFlightState);
 async function prepareIntro() {
   const screen=document.querySelector('#loadingScreen');
   const status=document.querySelector('#loadingStatus');
-  const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
   try{
     await nextFrame();
     status.textContent='Loading planetary surfaces…';
-    const photos=Object.values(planetPhotos).map(({file})=>{
-      const photo=new Image();
-      photo.src=`${import.meta.env.BASE_URL}planet-photos/${file}`;
-      return photo.decode().catch(()=>{});
-    });
+    // Field Guide photos are loaded on selection, independently of 3D maps.
     await Promise.all([
-      waitForPlanetTextures((completed,total)=>{setLoadingProgress(total?completed/total*65:65,0);}),
-      ...photos,
+      waitForPlanetTextures((completed,total)=>setLoadingProgress(total?24+completed/total*41:65)),
       document.fonts.ready,
     ]);
     status.textContent='Preparing planet details…';
-    setLoadingProgress(65,1);
+    setLoadingProgress(65);
     // Upload every material map before revealing the scene, even maps used
     // by planets outside the intro camera's view.
     const textures=new Set();
@@ -3388,27 +3421,43 @@ async function prepareIntro() {
     });
     let uploaded=0;
     for(const texture of textures){
+      while(graphicsLost&&!disposed)await nextFrame();
+      if(disposed)return;
       renderer.initTexture(texture);
-      setLoadingProgress(65+(++uploaded/textures.size)*25,1);
+      setLoadingProgress(65+(++uploaded/textures.size)*25);
       await nextFrame();
     }
     status.textContent='Preparing the first view…';
-    setLoadingProgress(90,2);
+    setLoadingProgress(90);
+    if(introActive)shipAudio.cue('eclipse');
     updateBodies(0,0);
     updateComet(0);
     updateSaturnRings(0,0);
     updateAsteroids(0);
-    await renderer.compileAsync(scene,camera);
-    renderer.render(scene,camera);
-    // Finish the initial GPU uploads while the loading screen is still up.
-    renderer.getContext().finish();
-    setLoadingProgress(100,2);
     await nextFrame();
+    await renderer.compileAsync(scene,camera);
+    await nextFrame();
+    while(graphicsLost&&!disposed)await nextFrame();
+    if(disposed)return;
+    renderer.render(scene,camera);
+    // Wait for the first frame without blocking input and animation on gl.finish().
+    const gl=renderer.getContext();
+    const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(fence){
+      gl.flush();
+      try{
+        while(gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED)await nextFrame();
+      }finally{gl.deleteSync(fence);}
+    }
+    setLoadingProgress(100);
+    await nextFrame();
+    while(graphicsLost&&!disposed)await nextFrame();
+    if(disposed)return;
     clock.start();
     document.querySelector('#introOverlay').inert=false;
-    screen.hidden=true;
     document.querySelector('#app').classList.remove('loading-mode');
     animate();
+    revealScene(screen,shipAudio.startMusic);
   }catch(error){
     console.error('Solar system preparation failed',error);
     setLoadingFailure('Unable to prepare the scene. Refresh to retry.');

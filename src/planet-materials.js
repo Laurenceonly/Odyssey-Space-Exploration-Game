@@ -13,7 +13,7 @@ export async function waitForPlanetTextures(onProgress) {
   })));
 }
 
-export function loadPlanetTexture(name,onLoad,{data=false,anisotropy=4}={}) {
+export function loadPlanetTexture(name,onLoad,{data=false,anisotropy=4,onError}={}) {
   let complete;
   textureLoads.push(new Promise(resolve=>{complete=resolve;}));
   return loader.load(`${import.meta.env.BASE_URL}planet-textures/2k_${name}.jpg`,texture=>{
@@ -22,16 +22,21 @@ export function loadPlanetTexture(name,onLoad,{data=false,anisotropy=4}={}) {
       texture.anisotropy=anisotropy;
       onLoad(texture);
     }finally{complete();}
-  },undefined,()=>{
-    console.warn(`Planet texture ${name} unavailable; retaining the procedural surface.`);
-    complete();
+  },undefined,async ()=>{
+    console.warn(`Planet texture ${name} unavailable.`);
+    try{await onError?.();}finally{complete();}
   });
 }
 
-export function applyPlanetSurface(mesh,id,onLoad) {
-  if(!maps[id])return;
+export function applyPlanetSurface(mesh,id,onLoad,makeFallback) {
+  async function useFallback(){
+    const texture=await makeFallback();
+    mesh.material.map=texture;
+    mesh.material.needsUpdate=true;
+    onLoad(texture.image);
+  }
+  if(!maps[id])return useFallback();
   loadPlanetTexture(maps[id],texture=>{
-    const fallback=mesh.material.map;
     mesh.material.map=texture;
     // Albedo is not an elevation map. Keep relief subtle on bare rock only.
     if(['mercury','moon','mars'].includes(id)){
@@ -40,9 +45,8 @@ export function applyPlanetSurface(mesh,id,onLoad) {
       mesh.material.bumpScale=mesh.geometry.parameters.radius*.003;
     }else mesh.material.bumpMap=null;
     mesh.material.needsUpdate=true;
-    onLoad?.(texture.image);
-    fallback?.dispose();
-  });
+    onLoad(texture.image);
+  },{onError:useFallback});
 }
 
 export function applyEarthNightLights(mesh) {

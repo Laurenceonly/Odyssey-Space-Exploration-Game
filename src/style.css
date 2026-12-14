@@ -1,4 +1,11 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Oxanium:wght@400;500;600;700&display=swap');
+@font-face{
+  font-family:'Oxanium';font-style:normal;font-weight:200 800;font-display:swap;
+  src:url('@fontsource-variable/oxanium/files/oxanium-latin-wght-normal.woff2') format('woff2');
+}
+@font-face{
+  font-family:'DM Sans';font-style:normal;font-weight:100 1000;font-display:swap;
+  src:url('@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2') format('woff2');
+}
 
 :root{font-family:'DM Sans',system-ui,sans-serif;color:var(--text-primary);background:#010101;font-synthesis:none;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;color-scheme:dark}
 *{box-sizing:border-box}
@@ -17,16 +24,58 @@ button{touch-action:manipulation}
 .intro-overlay[hidden]{display:none}
 .scene-curtain{position:absolute;inset:0;z-index:50;background:#000;opacity:0;pointer-events:none;transition:opacity .25s cubic-bezier(.23,1,.32,1)}
 .scene-curtain.covered{opacity:1;pointer-events:auto}
-.loading-screen{position:absolute;inset:0;z-index:51;display:grid;place-items:center;background:#080808;color:var(--text-primary)}
+.loading-screen{
+  --eclipse-arc:0deg;
+  --diameter:min(37vh,42vw,420px);
+  position:absolute;inset:0;z-index:51;display:grid;place-items:center;
+  overflow:hidden;background:#000;color:#f5f5f5;
+  transition:opacity .72s cubic-bezier(.4,0,.2,1);
+}
 .loading-screen[hidden]{display:none}
-.loading-copy{width:min(360px,calc(100vw - 48px));text-align:center}
-.loading-title{position:relative;width:fit-content;margin:0 auto 18px;font:600 clamp(32px,4vw,48px)/1.2 'Oxanium',sans-serif;letter-spacing:.06em;color:#616161}
-.loading-word-fill{position:absolute;inset:0;color:var(--text-primary);clip-path:inset(0 100% 0 0);transition:clip-path 150ms linear}
-#loadingProgress{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.loading-screen.revealing{opacity:0;pointer-events:none}
+.loading-copy{width:min(480px,90vw);text-align:center}
+.eclipse{
+  width:var(--diameter);aspect-ratio:1;margin:0 auto clamp(24px,8vh,96px);
+  position:relative;isolation:isolate;border-radius:50%;
+  box-shadow:0 0 1px 1px #ffffff47,0 0 12px #fff2,0 0 60px #fff1;
+}
+.eclipse canvas,.eclipse::before,.eclipse-shade{
+  position:absolute;inset:-100%;width:300%;height:300%;
+}
+.eclipse::before{
+  content:"";border-radius:50%;
+  background:radial-gradient(circle closest-side,#fff 33.35%,#ffffffb3 33.62%,transparent 35%);
+}
+/* Mirror two fixed, feathered shadows. Only their transforms change during loading. */
+.eclipse-shade{transform:rotate(36deg)}
+/* Overlap the clips across the diagonal so antialiasing never exposes the rim. */
+.eclipse-shade i{width:calc(50% + 1px);height:100%;overflow:hidden;position:absolute;left:calc(50% - 1px)}
+.eclipse-shade i:first-child{left:0;transform:scaleX(-1)}
+.eclipse-shade i::before{
+  content:"";position:absolute;inset:0 auto 0 -100%;width:200%;border-radius:50%;
+  background:conic-gradient(transparent,#000 26deg 180deg,transparent 184deg);
+  transform:rotate(calc(4deg + var(--eclipse-arc)));will-change:transform;
+  transition:transform .72s cubic-bezier(.24,.65,.36,1);
+}
+.revealing .eclipse-shade i::before{transition-duration:.32s}
+.eclipse::after{
+  content:"";position:absolute;inset:0;border-radius:50%;background:#000;
+}
+.eclipse canvas{animation:silver-light 5s ease-in-out infinite alternate}
+@keyframes silver-light{from{opacity:.86}to{opacity:1}}
+.loading-title{
+  position:relative;margin:0;padding-left:.42em;
+  font:500 clamp(22px,min(4.6vw,4.7vh),54px)/1.2 'Oxanium',sans-serif;
+  text-transform:uppercase;letter-spacing:.42em;
+}
+#loadingProgress,.loading-screen:not(.failed,.recovering) #loadingStatus{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #loadingStatus{margin:0;color:var(--text-secondary);font:400 12px/1.5 'DM Sans',sans-serif}
-.loading-screen.failed .loading-title{color:var(--text-primary)}
-.loading-screen.failed .loading-word-fill{display:none}
-@media(prefers-reduced-motion:reduce){.loading-word-fill{transition:none}}
+.loading-screen:is(.failed,.recovering) #loadingStatus{position:relative;margin-top:16px}
+.loading-screen.recovering{transition:none}
+@media(prefers-reduced-motion:reduce){
+  .loading-screen,.eclipse-shade i::before{transition:none}
+  .eclipse canvas{animation:none}
+}
 @media(prefers-reduced-motion:reduce){.scene-curtain{transition-duration:.08s}}
 .intro-copy{position:relative;max-width:750px;color:var(--text-primary)}
 .intro-copy h1{margin:0 0 28px;font:600 clamp(64px,8vw,112px)/1 'Oxanium',sans-serif;letter-spacing:.045em;text-transform:uppercase;text-shadow:0 12px 36px rgba(0,0,0,.8)}

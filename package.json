@@ -9,6 +9,8 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource-variable/oxanium": "^5.3.1",
     "@vercel/analytics": "^2.0.1",
     "three": "^0.180.0"
   },

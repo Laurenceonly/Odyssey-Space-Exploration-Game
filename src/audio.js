@@ -1,9 +1,9 @@
 import { musicTracks, musicScores as scores, playlistTrackIds, writeMusicChord, renderMusicTrack } from './music-scores.js';
 export { musicTracks };
 
-export function createShipAudio() {
+export function createShipAudio({deferMusic=false}={}) {
   const AudioContextClass=window.AudioContext||window.webkitAudioContext;
-  let context;
+  let context,pendingContext,disposed=false;
   const stateListeners=new Set();
   const isRunning=()=>Boolean(enabled&&context?.state==='running');
   const isPlaying=()=>isRunning()&&musicVolume>0;
@@ -27,8 +27,11 @@ export function createShipAudio() {
     stepR1:'Fantozzi-footsteps/ogg/Fantozzi-SandR1.ogg',stepR2:'Fantozzi-footsteps/ogg/Fantozzi-SandR2.ogg',stepR3:'Fantozzi-footsteps/ogg/Fantozzi-SandR3.ogg',
     splash1:'splash1.wav',splash2:'splash2.wav',
   };
+  let surfaceRequested=false,samplesStarted=false;
   function loadSurfaceSamples(){
-    if(!context?.decodeAudioData||typeof fetch!=='function')return;
+    surfaceRequested=true;
+    if(samplesStarted||!context?.decodeAudioData||typeof fetch!=='function')return;
+    samplesStarted=true;
     for(const [name,path] of Object.entries(surfaceSampleUrls))fetch(`${import.meta.env?.BASE_URL||'/'}sounds/surface/${path}`)
       .then(response=>{if(!response.ok)throw new Error('Sound unavailable');return response.arrayBuffer();})
       .then(data=>context.decodeAudioData(data)).then(buffer=>surfaceSamples.set(name,buffer)).catch(()=>{});
@@ -131,7 +134,7 @@ export function createShipAudio() {
         }
       });
     }
-    if (musicSelection === 'playlist') requestLoop(playlistTrackIds[(playlistTrackIds.indexOf(id) + 1) % playlistTrackIds.length]);
+    // scheduleMusic prepares the next track near the end of this one.
     notifyState();
   }
 
@@ -143,7 +146,7 @@ export function createShipAudio() {
   }
 
   function scheduleMusic() {
-    if (!context || !enabled || context.state !== 'running') return;
+    if (!scoreBus || !context || !enabled || context.state !== 'running') return;
     const now = context.currentTime;
     refreshTrackState();
     const ready = renderedLoops.get(activeTrackId)?.buffer;
@@ -168,11 +171,34 @@ export function createShipAudio() {
     }
   }
 
+  function startMusic(){
+    deferMusic=false;
+    if(!context||!enabled||disposed||musicTimer!==undefined)return;
+    if(!scoreBus)activateTrack(activeTrackId);
+    scheduleMusic();
+    musicTimer=setInterval(scheduleMusic,750);
+  }
+
   function start() {
-    if(!enabled||!AudioContextClass)return false;
+    if(disposed||!enabled||!AudioContextClass)return false;
     if(!context) {
-      try{context=new AudioContextClass();}catch{return false;}
-      context.addEventListener('statechange',()=>{scheduleMusic();notifyState();});
+      // A browser can suspend playback until the first gesture. Keep that wait
+      // free of audio buffers, offline rendering and polling timers.
+      if(!pendingContext){
+        try{pendingContext=new AudioContextClass();}catch{return false;}
+        pendingContext.addEventListener('statechange',()=>{
+          if(disposed)return;
+          if(pendingContext?.state==='running')start();
+          else if(context)scheduleMusic();
+          notifyState();
+        });
+      }
+      if(pendingContext.state!=='running'){
+        pendingContext.resume().catch(notifyState);
+        return isRunning();
+      }
+      context=pendingContext;
+      pendingContext=null;
       master=context.createGain();master.gain.value=0;
       const limiter=context.createDynamicsCompressor();
       limiter.threshold.value=-13;limiter.knee.value=18;limiter.ratio.value=4;
@@ -193,7 +219,7 @@ export function createShipAudio() {
       const samples=noiseBuffer.getChannelData(0);
       for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
       impactNoise=noiseBuffer;
-      loadSurfaceSamples();
+      if(surfaceRequested)loadSurfaceSamples();
       const wind=context.createBufferSource();wind.buffer=noiseBuffer;wind.loop=true;
       windFilter=context.createBiquadFilter();windFilter.type='lowpass';windFilter.frequency.value=420;
       windGain=context.createGain();windGain.gain.value=0;
@@ -238,14 +264,22 @@ export function createShipAudio() {
       reverb.buffer=impulse;
       const reverbLevel=context.createGain();reverbLevel.gain.value=.14;
       musicFilter.connect(reverb);reverb.connect(reverbLevel);reverbLevel.connect(master);
-      activateTrack(activeTrackId);
-      scheduleMusic();
-      musicTimer=setInterval(scheduleMusic,750);
     }
+    if(!deferMusic)startMusic();
     if(context.state!=='running')Promise.resolve(context.resume()).then(()=>{scheduleMusic();notifyState();}).catch(notifyState);
     scheduleMusic();
     master.gain.setTargetAtTime(.75,context.currentTime,.08);
     return true;
+  }
+
+  function dispose(){
+    disposed=true;
+    enabled=false;
+    clearInterval(musicTimer);
+    stateListeners.clear();
+    renderedLoops.clear();
+    surfaceSamples.clear();
+    (context||pendingContext)?.close?.().catch(()=>{});
   }
 
   function setEnabled(value) {
@@ -279,7 +313,7 @@ export function createShipAudio() {
         activateTrack(id,context.currentTime+.04,buffer||undefined);
         scheduleMusic();notifyState();
       });
-    }else if(context){activateTrack(id);scheduleMusic();}
+    }else if(context&&!deferMusic){activateTrack(id);scheduleMusic();}
     else{activeTrackId=id;if(enabled)start();}
   }
 
@@ -344,6 +378,22 @@ export function createShipAudio() {
   function cue(kind) {
     if(!context||!enabled)return;
     const now=context.currentTime;
+    if(kind==='eclipse'){
+      // Don't queue startup audio for a later browser unlock.
+      if(!isPlaying()||document.hidden)return;
+      const envelope=context.createGain();
+      envelope.gain.setValueAtTime(0,now);
+      envelope.gain.linearRampToValueAtTime(.045,now+.55);
+      envelope.gain.exponentialRampToValueAtTime(.0001,now+2.4);
+      envelope.connect(musicBus);
+      for(const hz of [73.42,110,146.83]){
+        const tone=context.createOscillator();
+        tone.frequency.value=hz;
+        tone.connect(envelope);tone.start(now);tone.stop(now+2.4);
+        tone.onended=()=>{tone.disconnect();envelope.disconnect();};
+      }
+      return;
+    }
     const notes=kind==='discovery'?[392,523,784,1046]:kind==='arrival'?[523,784]:[392,587];
     notes.forEach((frequency,index)=>{
       const tone=context.createOscillator();tone.type='sine';
@@ -458,5 +508,5 @@ export function createShipAudio() {
     setTimeout(()=>panner.disconnect(),1000);
   }
 
-  return {start,isRunning,isPlaying,onStateChange(listener){stateListeners.add(listener);listener();return()=>stateListeners.delete(listener);},setEnabled,setMusicVolume,getMusicVolume:()=>Math.round(musicVolume*100),setMusicSelection,nextTrack(){earthMusic=false;const id=playlistTrackIds[(playlistTrackIds.indexOf(pendingTrackId||activeTrackId)+1)%playlistTrackIds.length];if(musicSelection==='playlist'){changeTrack(id);return id;}return setMusicSelection(id);},getPendingTrackName:()=>musicTracks.find(track=>track.id===pendingTrackId)?.name.split(' · ')[0]||null,getMusicSelection:()=>musicSelection,getActiveTrackName:()=>musicTracks.find(track=>track.id===audibleTrackId())?.name.split(' · ')[0]||'Odyssey',update,signalPulse,cue,asteroidImpact,surfaceMotion,setEarthWind,setHoverboardSound,enterEarthMusic,leaveEarthMusic,isEnabled:()=>enabled,isSupported:()=>Boolean(AudioContextClass)};
+  return {start,startMusic,dispose,loadSurfaceSamples,isRunning,isPlaying,onStateChange(listener){stateListeners.add(listener);listener();return()=>stateListeners.delete(listener);},setEnabled,setMusicVolume,getMusicVolume:()=>Math.round(musicVolume*100),setMusicSelection,nextTrack(){earthMusic=false;const id=playlistTrackIds[(playlistTrackIds.indexOf(pendingTrackId||activeTrackId)+1)%playlistTrackIds.length];if(musicSelection==='playlist'){changeTrack(id);return id;}return setMusicSelection(id);},getPendingTrackName:()=>musicTracks.find(track=>track.id===pendingTrackId)?.name.split(' · ')[0]||null,getMusicSelection:()=>musicSelection,getActiveTrackName:()=>musicTracks.find(track=>track.id===audibleTrackId())?.name.split(' · ')[0]||'Odyssey',update,signalPulse,cue,asteroidImpact,surfaceMotion,setEarthWind,setHoverboardSound,enterEarthMusic,leaveEarthMusic,isEnabled:()=>enabled,isSupported:()=>Boolean(AudioContextClass)};
 }

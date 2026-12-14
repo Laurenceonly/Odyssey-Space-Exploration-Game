@@ -30,16 +30,48 @@ class OfflineContext extends Context {
   createBuffer(channels,length,rate){return{duration:length/rate,getChannelData:()=>new Float32Array(1),copyToChannel(){}};}
   startRendering(){return Promise.resolve(this.createBuffer(1,this.length,this.sampleRate));}
 }
-function fixture(OfflineClass=OfflineContext){
+function fixture(OfflineClass=OfflineContext,options){
   let context;const ticks=[];const saved=new Map();
   globalThis.localStorage={getItem:key=>saved.get(key)??null,setItem:(key,v)=>saved.set(key,v)};
   globalThis.setInterval=fn=>{ticks.push(fn);return ticks.length;};
   globalThis.window={AudioContext:class extends Context{constructor(){super();context=this;}},OfflineAudioContext:OfflineClass};
-  const audio=createShipAudio();audio.start();
+  const audio=createShipAudio(options);audio.start();
   return{audio,saved,get context(){return context;},tick(){ticks.forEach(fn=>fn());},advance(seconds){context.currentTime+=seconds;for(const s of context.sources)if(s.stopAt!==null&&s.stopAt<=context.currentTime&&!s.ended){s.ended=true;s.onended?.();}}};
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const loopSource=f=>f.context.sources.findLast(s=>s.loop&&s.buffer?.duration>10&&s.stopAt===null);
+
+test('title startup can play the eclipse cue without rendering a soundtrack during loading',async()=>{
+  const f=fixture(OfflineContext,{deferMusic:true});
+  await flush();
+  assert.equal(f.audio.isRunning(),true);
+  assert.equal(loopSource(f),undefined);
+  f.audio.startMusic();
+  await flush();
+  const source=loopSource(f);
+  assert.ok(source);
+  f.audio.startMusic();
+  assert.equal(loopSource(f),source);
+});
+
+test('a suspended title tab waits for playback before rendering music',async()=>{
+  let renders=0;
+  class BlockedContext extends Context {
+    resume(){return Promise.resolve();}
+  }
+  class CountedOffline extends OfflineContext {
+    startRendering(){renders++;return super.startRendering();}
+  }
+  fixture(null);
+  globalThis.window={AudioContext:BlockedContext,OfflineAudioContext:CountedOffline};
+  const audio=createShipAudio();
+  audio.start();
+  await flush();
+  assert.equal(renders,0);
+  audio.dispose();
+  audio.start();
+  assert.equal(renders,0);
+});
 
 test('music uses an indefinitely looping native source when scheduler callbacks stop',async()=>{
   const f=fixture();await flush();const source=loopSource(f);assert.ok(source);
@@ -112,7 +144,7 @@ test('surface movements play loaded footstep and splash recordings',async()=>{
   Context.prototype.decodeAudioData=async()=>({duration:1,recording:true});
   globalThis.fetch=async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(8)});
   try{
-    const f=fixture();await flush();await flush();
+    const f=fixture();f.audio.loadSurfaceSamples();await flush();await flush();
     f.audio.surfaceMotion({grounded:true,distance:1.2});
     assert.equal(f.context.sources.at(-1).buffer.recording,true,'footsteps use recordings');
     f.audio.surfaceMotion({swimming:true,distance:1.2});

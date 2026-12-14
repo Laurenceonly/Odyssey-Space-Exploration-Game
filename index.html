@@ -210,7 +210,11 @@
       <div id="sceneCurtain" class="scene-curtain covered" aria-hidden="true"></div>
       <div id="loadingScreen" class="loading-screen" aria-labelledby="loadingTitle">
         <div class="loading-copy">
-          <h2 id="loadingTitle" class="loading-title"><span>ODYSSEY</span><span id="loadingWordFill" class="loading-word-fill" aria-hidden="true">ODYSSEY</span></h2>
+          <div class="eclipse" aria-hidden="true">
+            <canvas id="corona" width="768" height="768"></canvas>
+            <div class="eclipse-shade"><i></i><i></i></div>
+          </div>
+          <h2 id="loadingTitle" class="loading-title">Odyssey</h2>
           <progress id="loadingProgress" max="100" value="0" aria-label="Solar system loading progress"></progress>
           <p id="loadingStatus" role="status" aria-live="polite">Preparing your voyage…</p>
         </div>
